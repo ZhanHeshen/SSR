@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=5b145e10357e">
+  <link rel="stylesheet" href="style.css?v=c64637aefe29">
   <script src="script.js?v=c1f2cb9d4c6f" defer></script>
 </head>
 <body>
@@ -34,6 +34,7 @@
     <div class="article-layout">
 
       <article id="article">
+      <div class="overview">
       <div class="tldr">
         <span>At a glance</span>
         <ul>
@@ -48,6 +49,8 @@
         <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
         <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
         <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Experiment details</a></p>
+      </div>
+
       </div>
 
       <figure class="rounding-demo" aria-labelledby="demo-title">
@@ -158,7 +161,8 @@
           <div class="theorem">
             <p><strong>Theorem (shared dither).</strong> Let the entries of a block share one dither u ∼ Uniform(−½, ½), with a fixed scale Δ and no saturation, and let r<sub>i</sub> = frac(x<sub>i</sub>/Δ). SR and SSR errors are zero-mean, and</p>
             <div class="equation">Cov(e<sub>i</sub><sup>SR</sup>, e<sub>j</sub><sup>SR</sup>) = Δ²(min(r<sub>i</sub>, r<sub>j</sub>) − r<sub>i</sub>r<sub>j</sub>)</div>
-            <div class="equation">Cov(e<sub>i</sub><sup>SSR</sup>, e<sub>j</sub><sup>SSR</sup>) = Δ²κ(r<sub>i</sub> − r<sub>j</sub>), &nbsp; κ(d) = 1/12 − {d}(1 − {d})/2</div>
+            <div class="equation">Cov(e<sub>i</sub><sup>SSR</sup>, e<sub>j</sub><sup>SSR</sup>) = Δ²κ(r<sub>i</sub> − r<sub>j</sub>)</div>
+            <div class="equation equation-definition">κ(d) = 1/12 − {d}(1 − {d})/2</div>
             <p>where {d} is the fractional part. A dot product with fixed weights b has error variance Σ<sub>ij</sub> b<sub>i</sub>b<sub>j</sub> Cov(e<sub>i</sub>, e<sub>j</sub>). Two cases follow:</p>
             <ul>
               <li><strong>Spread positions</strong> (r<sub>i</sub> independent, uniform, and independent of b). Shared SSR has expected variance Δ²‖b‖²/12, the same as elementwise SSR. Shared SR exceeds elementwise SR by Δ²((Σb)² − ‖b‖²)/12, which grows when the weights in a block share a sign.</li>
