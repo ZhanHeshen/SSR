@@ -131,7 +131,10 @@
 
       <section id="analysis">
         <h2>3. What sharing does to the error</h2>
-        <p>Sharing one dither across a block correlates the rounding errors inside it. Both SR and SSR errors are zero-mean, and the GEMM error is linear in them, so second-order statistics determine the mean squared error of every output. It therefore suffices to compute covariances. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$ and $e_i$ for the rounding error of entry $i$.</p>
+        <p>Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
+        $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
+        <p>The first sum is what Table 1 measures. The second depends on whether the errors of different entries tend to share a sign. Take two entries with unit weights and errors of $\pm\tfrac12$. If the errors are independent, $\E[E^2] = \tfrac12$. If they always share a sign, it doubles to $1$; if they always have opposite signs, it drops to $0$. The single-entry errors are the same in all three cases; only the covariance differs. A block of $L$ entries has $L(L-1)$ such pairs, so correlation can make the error up to $L$ times larger than in the independent case, or cancel it.</p>
+        <p>Elementwise dither makes the errors independent, so the cross term vanishes. Sharing one dither across a block makes them correlated, and Theorem 1 gives the covariance exactly. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$.</p>
 
         <div class="theorem">
           <p><span class="label">Theorem 1</span> (shared dither)<span class="label">.</span> <em>If all entries of a block share one dither $u \sim \mathcal U(-\tfrac12,\tfrac12)$, the SR and SSR errors are zero-mean, and</em></p>
@@ -140,8 +143,8 @@
           <p><em>where $\{d\}$ is the fractional part of $d$ and</em></p>
           $$\kappa(d) = \frac{1}{12} - \frac{\{d\}\,(1 - \{d\})}{2}.$$
         </div>
-        <p>Equation (4) was derived for shared SR in S3R-EC;<a class="cite" href="#ref-s3rec">[4]</a> equation (5) follows from the same calculation. The two errors differ by exactly the dither, $e_i^{\mathrm{SR}} = e_i^{\mathrm{SSR}} + \Delta u$. SR keeps the block-wide term $\Delta u$, which correlates every pair of entries. SSR removes it, and the correlation that remains depends only on the relative position $r_i - r_j$. Since $\kappa$ averages to zero over a period, this correlation cancels when positions are spread and accumulates when they align.</p>
-        <p>For a dot product of the block with fixed weights $b$, the error variance is $\sum_{ij} b_ib_j \Cov(e_i, e_j)$. Two regimes follow.</p>
+        <p>Equation (4) was derived for shared SR in S3R-EC;<a class="cite" href="#ref-s3rec">[4]</a> equation (5) follows from the same calculation. The two differ in sign. The SR covariance $\min(r_i, r_j) - r_ir_j$ is never negative: a large $u$ pushes every entry in the block toward rounding up, a small $u$ toward rounding down, so the errors move together and, with same-sign weights, add up. Formally, $e_i^{\mathrm{SR}} = e_i^{\mathrm{SSR}} + \Delta u$, and the term $\Delta u$ is common to the whole block.</p>
+        <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period. For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
 
         <div class="theorem">
           <p><span class="label">Corollary 1.</span> <em>(a) Spread positions. If the $r_i$ are independent, uniform, and independent of $b$, then</em></p>
