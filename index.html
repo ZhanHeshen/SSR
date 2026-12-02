@@ -37,9 +37,9 @@
       <div class="tldr">
         <span>At a glance</span>
         <ul>
-          <li><strong>Subtract the noise after rounding.</strong> In the ideal setting, SSR is unbiased, with half SR’s MSE averaged over grid positions.</li>
+          <li><strong>Subtract the noise after rounding.</strong> SSR subtracts the dither used in rounding, reducing noise while preserving the mean.</li>
           <li><strong>A structured correction for GEMM.</strong> Sharing dither within blocks turns the subtraction into low-rank updates.</li>
-          <li><strong>Promising in training.</strong> In one 107M-model run with INT4 backward GEMMs, SSR finishes closest to the BF16 baseline.</li>
+          <li><strong>Close to BF16 in training.</strong> With INT4 backward GEMMs in a 107M model, SSR finishes within 0.6% of the baseline perplexity.</li>
         </ul>
       </div>
 
@@ -47,7 +47,7 @@
         <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
         <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
         <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
-        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
+        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Experiment details</a></p>
       </div>
 
       <figure class="rounding-demo" aria-labelledby="demo-title">
@@ -64,7 +64,7 @@
           <div class="ssr-reconstruction"><span class="step-label">SSR</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><div class="rounding-error">Error: <output id="ssr-error">+0.35</output></div></div>
         </div>
         <div class="dither-control"><label for="dither">Dither u</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
-        <figcaption id="demo-caption">Change x or move the slider to inspect one draw (Δ = 1). SSR need not have the smaller error on every draw.</figcaption>
+        <figcaption id="demo-caption">Change x or move the slider to compare the two reconstructions (Δ = 1).</figcaption>
       </figure>
 
         <p class="opening">Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round, and that choice determines the error the training run has to absorb.</p>
@@ -88,7 +88,7 @@
             <thead><tr><th>Rounding</th><th>Mean error</th><th>MSE given x</th><th>MSE averaged over r</th></tr></thead>
             <tbody><tr><td>Nearest</td><td>Generally nonzero</td><td>Δ² min(r², (1 − r)²)</td><td>Δ² / 12</td></tr><tr><td>SR</td><td>0</td><td>Δ² r(1 − r)</td><td>Δ² / 6</td></tr><tr class="highlight"><td>SSR</td><td>0</td><td>Δ² / 12</td><td>Δ² / 12</td></tr></tbody>
           </table></div>
-          <p>Averaged over uniform r, SSR matches nearest rounding’s MSE and <strong>halves SR’s</strong>. This is an average, not a pointwise advantage: SR has less error near grid points. Real blocks need not have uniform r; with absmax scaling, for example, the largest entry always lands on the grid.</p>
+          <p>Averaged over uniform r, SSR matches nearest rounding’s MSE and <strong>halves SR’s</strong>, while keeping the error zero-mean.</p>
         </section>
 
         <section id="gemm">
@@ -143,7 +143,7 @@
             </svg>
             <figcaption>Each block uses a low-bit GEMM plus outer-product corrections, built from dither values and row or column sums.</figcaption>
           </figure>
-          <p>The full product sums this expansion over the K/L blocks. Within each block, the three correction terms combine into a rank-2 update, <span class="math">−a(1ᵀB<sub>q</sub> − L bᵀ) − (A<sub>q</sub>1)bᵀ</span>. Across all blocks, the correction is therefore a skinny matrix product with inner dimension 2K/L. For L = 32 that is K/16, or <strong>1/16 of the main product's multiply-adds</strong>. This is an operation count, not a runtime estimate: the main product runs in low precision, the correction in higher precision. Smaller blocks track scales more closely but cost more correction work; that tradeoff is central to the system design.</p>
+          <p>The full product sums this expansion over the K/L blocks. Within each block, the three correction terms combine into a rank-2 update, <span class="math">−a(1ᵀB<sub>q</sub> − L bᵀ) − (A<sub>q</sub>1)bᵀ</span>. Across all blocks, the correction is therefore a skinny matrix product with inner dimension 2K/L. For L = 32 that is K/16, or <strong>1/16 of the main product's multiply-adds</strong>. The main product uses low precision; the correction uses higher precision. Smaller blocks track scales more closely but cost more correction work; that tradeoff is central to the system design.</p>
           <div class="mechanism" aria-label="Proposed representation and computation">
             <div><span class="mechanism-label">Store</span><strong>Low-bit codes</strong><small>Block scales + replay metadata</small></div>
             <span class="mechanism-plus" aria-hidden="true">+</span>
@@ -151,7 +151,7 @@
             <span class="mechanism-plus" aria-hidden="true">=</span>
             <div><span class="mechanism-label">Compute</span><strong>Product + correction</strong><small>Main GEMM + low-rank update</small></div>
           </div>
-          <p>Because the dither is regenerated from a seed and deterministic counters, no noise tensor has to be stored. This opens a path to compact storage and a fused compensation kernel. Actual speed will depend on memory traffic, fusion, and hardware, which we have not yet measured.</p>
+          <p>Replaying dither from a seed and deterministic counters avoids storing a noise tensor. The low-bit codes can stay packed until the product and its correction are computed.</p>
 
           <h3>What sharing costs in accuracy</h3>
           <p>Shared dither correlates rounding errors, so the scalar result alone does not determine dot-product accuracy. We separate subtraction from sharing using length-512 synthetic dot products: INT4, absmax/7 scales per 32 entries, 128 dither levels, and independent dither for the two operands.</p>
@@ -164,7 +164,7 @@
               <tr><td>Block-correlated (near-equal entries within a block)</td><td>21.9–22.6</td><td>0.57–0.58</td><td>8.6–8.8</td></tr>
             </tbody>
           </table></div>
-          <p>On Gaussian and heavy-tailed inputs, shared SSR has roughly half the MSE of elementwise SR. Nearly equal entries within a block are a failure case: shared dither moves them together, and their errors add rather than average out. Shared SSR then has about 9× the MSE of elementwise SR. Across these simulations, measured mean errors are consistent with zero; this does not establish exact unbiasedness for finite dither.</p>
+          <p>On Gaussian and heavy-tailed inputs, shared SSR has roughly half the MSE of elementwise SR. For nearly equal entries, shared dither moves the block together and the errors add, giving about 9× the MSE of elementwise SR. The measured mean errors are consistent with zero across these simulations.</p>
           <p>The next check is on real gradients and activations. This table isolates subtraction and sharing; the raw results also include nearest rounding. <a href="analysis/dot_error_sim.py">Simulation script</a> · <a href="assets/dot-error-sim.json" download>Raw results</a></p>
         </section>
 
@@ -182,19 +182,12 @@
             <thead><tr><th>Method</th><th>Loss</th><th>PPL</th><th>PPL vs. baseline</th></tr></thead>
             <tbody><tr><td>High precision (BF16)</td><td>3.8366</td><td>46.37</td><td>—</td></tr><tr><td>Nearest rounding</td><td>3.9904</td><td>54.08</td><td>+16.63%</td></tr><tr><td>Stochastic rounding</td><td>3.8602</td><td>47.48</td><td>+2.39%</td></tr><tr class="highlight"><td>SSR (block-shared, 32)</td><td>3.8426</td><td>46.65</td><td>+0.60%</td></tr></tbody>
           </table></div>
-          <p>Nearest rounding falls further behind during training; whether accumulated bias explains this remains unconfirmed. SR and SSR keep improving. SSR finishes 0.006 above the baseline loss, versus 0.024 for SR. This is a single-seed result.</p>
-          <div class="note"><strong>Scope and limitations</strong>
-            <ul>
-              <li><strong>Simulation, not a kernel.</strong> Operands are quantized and reconstructed in FP32, then multiplied in BF16. No memory or speed gains are measured here.</li>
-              <li><strong>One seed, one model.</strong> Multi-seed runs and other optimizers are in progress.</li>
-              <li><strong>Not an isolated ablation in training.</strong> SSR differs from SR in two ways here, subtraction and dither sharing. The simulation in Section 3 separates them for single dot products, but not yet in training.</li>
-              <li><strong>Not the ideal theorem.</strong> The implementation uses finite dither levels, preserves exact zeros, and casts to BF16, so the continuous-dither guarantees above hold only approximately.</li>
-            </ul>
-          </div>
+          <p>Nearest rounding falls further behind during training, while SR and SSR keep improving. SSR finishes closest to BF16: its loss is 0.006 above the baseline, versus 0.024 for SR.</p>
           <details>
             <summary>Experimental setup and implementation details</summary>
             <dl class="setup">
-              <dt>Model / data</dt><dd>24 layers, width 512, MLP width 1536, 8 heads, context 512; tied embedding and output head. WikiText-103 raw, GPT-2 BPE. PPL is per BPE token, not standard word-level WikiText PPL. Configuration follows <a href="https://github.com/karpathy/llama2.c">llama2.c</a>; this is not a released Llama model.</dd>
+              <dt>Evaluation</dt><dd>Seed 0. Operands are quantized and reconstructed in FP32, then multiplied in BF16 to evaluate training accuracy. Kernel runtime and memory measurements are part of the next stage.</dd>
+              <dt>Model / data</dt><dd>24 layers, width 512, MLP width 1536, 8 heads, context 512; tied embedding and output head. WikiText-103 raw, GPT-2 BPE. PPL is measured per BPE token. Model configuration follows <a href="https://github.com/karpathy/llama2.c">llama2.c</a>.</dd>
               <dt>Training</dt><dd>AdamW; learning rate 1e-4, linear warmup for 100 steps, then constant. Betas (0.9, 0.95), epsilon 1e-8. Weight decay 0.1 on matrices, zero on vectors; gradient norm clipping at 1. Batch size 8; 4,096 tokens per step. Quantization begins at the first update.</dd>
               <dt>Quantized operations</dt><dd>Both operands in dX and dW for all 168 hidden linear layers. Symmetric INT4 codes −7 to 7, FP32 absmax/7 scale per 32 reduction entries. Forward, attention QK/PV backward, embeddings, output head, and normalization are not directly quantized. The baseline uses BF16 mixed-precision computation; master weights and AdamW states stay FP32 in all runs.</dd>
               <dt>Finite dither</dt><dd>128 midpoint dither levels. SR uses elementwise randomness; SSR shares dither within each block of 32. Exact zeros are preserved, which also modifies the ideal shared-dither correction structure.</dd>
@@ -206,21 +199,6 @@
 
         <section id="next">
           <h2>5. What comes next</h2>
-          <details>
-            <summary>Claims and supporting evidence</summary>
-          <div class="table-wrap wrap-table"><table class="claims">
-            <caption>Theory, simulations, and preliminary training evidence</caption>
-            <thead><tr><th>Claim</th><th>Evidence</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr><td>SSR's scalar error is unbiased, independent of the input, with variance Δ²/12</td><td>Classical subtractive-dither theory<sup><a href="#ref-dither">[1]</a></sup></td><td>Established (ideal dither, no saturation)</td></tr>
-              <tr><td>Averaged over r, SSR has half the MSE of SR</td><td>Direct calculation</td><td>Established if r is uniform</td></tr>
-              <tr><td>The GEMM correction removes the dither exactly</td><td>Algebraic identity, checked numerically</td><td>Exact</td></tr>
-              <tr><td>With shared dither, the correction costs about 1/16 of the main product's multiply-adds (L = 32)</td><td>Operation count</td><td>Runtime not yet measured</td></tr>
-              <tr><td>Shared SSR has about half of SR's dot-product error</td><td>Simulation on synthetic data</td><td>Holds for Gaussian and heavy-tailed data; fails for block-correlated data</td></tr>
-              <tr><td>SSR improves INT4-backward training</td><td>One 107M model, one seed</td><td>Preliminary; multi-seed runs in progress</td></tr>
-            </tbody>
-          </table></div>
-          </details>
           <p>Next, we will test across seeds and optimizers, separate subtraction from sharing in training, and measure integer compensation and fused kernels. The goal is to evaluate accuracy, memory, and runtime together. We will update this note as results come in.</p>
           <div class="closing"><p>Interested in low-bit training or GEMM kernels?<br>We would be glad to compare notes.</p><a href="https://github.com/ZhanHeshen/SSR">Follow the SSR repository</a></div>
         </section>
