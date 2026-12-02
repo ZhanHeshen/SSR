@@ -1,3 +1,21 @@
+// Render TeX with KaTeX (loaded from CDN); leave the source visible if it fails to load.
+if (window.renderMathInElement) {
+  renderMathInElement(document.getElementById('article'), {
+    delimiters: [
+      { left: '$$', right: '$$', display: true },
+      { left: '$', right: '$', display: false },
+    ],
+    ignoredClasses: ['rounding-demo', 'bibtex'],
+    throwOnError: false,
+    macros: {
+      '\\Cov': '\\operatorname{Cov}',
+      '\\Var': '\\operatorname{Var}',
+      '\\E': '\\mathbb{E}',
+      '\\one': '\\mathbf{1}',
+    },
+  });
+}
+
 const chart = document.getElementById('training-chart');
 const chartButtons = document.querySelectorAll('[data-metric]');
 chartButtons.forEach(button => button.addEventListener('click', () => {
