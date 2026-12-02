@@ -164,8 +164,8 @@
               <tr><td>Correlated within block (spread 0.3)</td><td>14.6–15.1</td><td>0.51–0.53</td><td>0.51–0.53</td></tr>
             </tbody>
           </table></div>
-          <p><strong>Sharing hurts SR, not SSR.</strong> The two errors differ by exactly the dither: <span class="math">e<sub>SR</sub> = e<sub>SSR</sub> + Δu</span>. With shared dither, Δu is a common offset across the block, and on correlated data it adds up coherently in the dot product, making shared SR 15× worse. SSR subtracts exactly this term, so shared SSR matches elementwise SSR, at about half the error of elementwise SR in all three cases. Subtraction is what makes sharing safe.</p>
-          <p>The one exception is a degenerate block whose entries are identical at INT4 resolution (spread 0.02): every entry then makes the same rounding decision, so even SSR's residual errors coincide.</p>
+          <p><strong>Subtraction removes the shared offset.</strong> The two errors differ by exactly the dither: <span class="math">e<sub>SR</sub> = e<sub>SSR</sub> + Δu</span>. With shared dither, Δu is a common offset across the block. On correlated data it adds up coherently in the dot product, and shared SR is about 15× worse than elementwise SR. SSR subtracts this term: in these three cases, shared SSR stays close to elementwise SSR, at about half the error of elementwise SR.</p>
+          <p>Sharing still costs SSR accuracy when a block's entries are nearly identical at INT4 resolution (spread 0.02). Every entry then makes the same rounding decision, the residual errors coincide, and shared SSR reaches about 9× the MSE of elementwise SR. How often real gradients and activations come close to this regime is what we will measure next.</p>
           <p class="source-links"><a href="analysis/dot_error_sim.py">Simulation script</a> · <a href="assets/dot-error-sim.json" download>Raw results</a></p>
         </section>
 
@@ -183,7 +183,7 @@
             <thead><tr><th>Method</th><th>Loss</th><th>PPL</th><th>PPL vs. baseline</th></tr></thead>
             <tbody><tr><td>High precision (BF16)</td><td>3.8366</td><td>46.37</td><td>—</td></tr><tr><td>Nearest rounding</td><td>3.9904</td><td>54.08</td><td>+16.63%</td></tr><tr><td>Stochastic rounding</td><td>3.8602</td><td>47.48</td><td>+2.39%</td></tr><tr class="highlight"><td>SSR (block-shared, 32)</td><td>3.8426</td><td>46.65</td><td>+0.60%</td></tr></tbody>
           </table></div>
-          <p>Nearest rounding stalls late in training, while SR and SSR keep improving. SSR closes most of the remaining gap: its final loss is 0.006 above the baseline, versus 0.024 for SR. This matches the dot-product simulation, where shared SSR has about half of SR's error.</p>
+          <p>Nearest rounding stalls late in training, while SR and SSR keep improving. SSR closes most of the remaining gap: its final loss is 0.006 above the baseline, versus 0.024 for SR. This is consistent with the dot-product simulation, where shared SSR has about half the error of elementwise SR on non-degenerate inputs.</p>
           <details>
             <summary>Experimental setup and implementation details</summary>
             <dl class="setup">
