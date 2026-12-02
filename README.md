@@ -1,4 +1,6 @@
-# SSR — Subtractive Stochastic Rounding
+# SSR: Rethinking Rounding for Low-Precision Computation
+
+*From subtractive dithering to low-precision GEMM.*
 
 A research-progress blog on subtractive rounding, structured GEMM compensation, and preliminary low-bit training results.
 
