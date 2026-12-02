@@ -10,6 +10,9 @@
   <meta property="og:url" content="https://zhanheshen.github.io/SSR/">
   <meta property="og:type" content="article">
   <title>SSR: Rethinking Rounding for Low-Precision Computation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
 </head>
@@ -21,43 +24,18 @@
   </header>
   <main id="top">
     <section class="hero">
-      <div class="eyebrow">Research note <span>/</span> December 2026</div>
-      <h1>SSR: Rethinking Rounding<br class="title-break"> for Low-Precision Computation</h1>
+      <h1>SSR: Rethinking Rounding for Low-Precision Computation</h1>
       <p class="subtitle">From subtractive dithering to low-precision GEMM.</p>
-      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>Subtractive Stochastic Rounding</span></div>
+      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span></div>
 
-      <figure class="rounding-demo" aria-labelledby="demo-title">
-        <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
-        <div class="rounding-steps">
-          <div><span class="step-label">01 / Input</span><strong>x = 0.35</strong><small>Grid spacing Δ = 1</small></div>
-          <span class="flow-arrow" aria-hidden="true">→</span>
-          <div><span class="step-label">02 / Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
-          <span class="flow-arrow" aria-hidden="true">→</span>
-          <div><span class="step-label">03 / Round</span><strong>q = <span id="code-value">1</span></strong><small>The shared integer code</small></div>
-        </div>
-        <div class="reconstructions">
-          <div><span class="step-label">SR / Keep the rounded value</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><small>Error: <span id="sr-error">+0.65</span></small></div>
-          <div class="ssr-reconstruction"><span class="step-label">SSR / Subtract the same dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><small>Error: <span id="ssr-error">+0.35</span></small></div>
-        </div>
-        <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
-        <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
-      </figure>
+
     </section>
 
     <div class="article-layout">
-      <aside class="contents" aria-label="On this page">
-        <p>In this note</p>
-        <a href="#rounding">A rounding rule</a>
-        <a href="#gemm">From scalars to GEMM</a>
-        <a href="#structure">Sharing gives structure</a>
-        <a href="#results">Training result</a>
-        <a href="#next">What comes next</a>
-        <a href="#cite">Citation</a>
-        <a href="#references">References</a>
-      </aside>
+
       <article id="article">
       <div class="tldr">
-        <span>TL;DR</span>
+        <span>At a glance</span>
         <ul>
           <li><strong>Unbiased like SR, with the average error of nearest rounding.</strong> Subtracting the dither keeps the rounding unbiased and halves the average squared error of stochastic rounding.</li>
           <li><strong>Cheap inside a GEMM.</strong> When dither is shared per block, the subtraction becomes a low-rank correction to an ordinary low-bit matrix product.</li>
@@ -76,8 +54,7 @@
         <div class="takeaway"><span>The question</span><p>Can we keep the useful randomness of stochastic rounding while removing the perturbation we deliberately added?</p></div>
 
         <section id="rounding">
-          <p class="section-label">The starting point</p>
-          <h2>A rounding rule with a subtraction</h2>
+          <h2>1. A rounding rule with a subtraction</h2>
           <p>Consider a uniform grid with step size Δ. Write <span class="math">x / Δ = k + r</span>, where <span class="math">0 ≤ r &lt; 1</span>. Nearest rounding is deterministic. Stochastic rounding (SR) picks one of the two neighboring grid points with probabilities that preserve the mean.</p>
           <p>SR is the same as nearest rounding after adding uniform dither <span class="math">u ∼ Uniform(−½, ½)</span>. The integer code is identical in both cases; the two methods differ only in how the value is reconstructed:</p>
           <div class="equation-stack" aria-label="SR and SSR equations">
@@ -85,6 +62,25 @@
             <div><span class="eq-label">SR reconstruction</span><span class="equation">x̃<sub>SR</sub> = Δq</span></div>
             <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation">x̃<sub>SSR</sub> = Δ(q − u)</span></div>
           </div>
+          <details class="demo-details">
+            <summary>Explore a rounding step</summary>
+      <figure class="rounding-demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
+        <div class="rounding-steps">
+          <div><span class="step-label">01 / Input</span><strong>x = 0.35</strong><small>Grid spacing Δ = 1</small></div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <div><span class="step-label">02 / Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <div><span class="step-label">03 / Round</span><strong>q = <span id="code-value">1</span></strong><small>The shared integer code</small></div>
+        </div>
+        <div class="reconstructions">
+          <div><span class="step-label">SR / Keep the rounded value</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><small>Error: <span id="sr-error">+0.65</span></small></div>
+          <div class="ssr-reconstruction"><span class="step-label">SSR / Subtract the same dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><small>Error: <span id="ssr-error">+0.35</span></small></div>
+        </div>
+        <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
+        <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
+      </figure>
+          </details>
           <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering.<sup><a href="#ref-dither">[1]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
           <p>With continuous uniform dither and no saturation, the SSR error is uniform on an interval of width Δ, <strong>independent of the input</strong>, with mean zero and variance Δ²/12. Compare that with the alternatives:</p>
           <div class="table-wrap error-table"><table>
@@ -96,8 +92,7 @@
         </section>
 
         <section id="gemm">
-          <p class="section-label">The bridge to computation</p>
-          <h2>Do the subtraction inside the product</h2>
+          <h2>2. Do the subtraction inside the product</h2>
           <p>We could subtract the dither from each element before multiplying, but then the operands are high precision again and we lose the low-bit GEMM. Instead, expand the product.</p>
           <p>Let A<sub>q</sub> and B<sub>q</sub> denote the quantized operands <em>with scales applied, before dither subtraction</em>. Let D<sub>A</sub> and D<sub>B</sub> be their dither in the same units. Then:</p>
           <div class="formula-box">
@@ -110,8 +105,7 @@
         </section>
 
         <section id="structure">
-          <p class="section-label">Making the correction cheap</p>
-          <h2>Sharing dither gives the correction structure</h2>
+          <h2>3. Sharing dither gives the correction structure</h2>
           <p>Suppose that, within a block along the reduction dimension K, each row of A shares one dither value and each column of B shares one. Then <span class="math">D<sub>A</sub> = a1ᵀ</span> and <span class="math">D<sub>B</sub> = 1bᵀ</span>, and the correction collapses to row sums, column sums, and outer products:</p>
           <div class="formula-box">
             <div class="equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − a(1ᵀB<sub>q</sub>) − (A<sub>q</sub>1)bᵀ + K abᵀ</div>
@@ -161,8 +155,7 @@
         </section>
 
         <section id="results">
-          <p class="section-label">An early experiment</p>
-          <h2>Does this difference survive training?</h2>
+          <h2>4. Does this difference survive training?</h2>
           <p>We quantize both operands of every backward GEMM in the hidden linear layers of a 24-layer Llama-style language model to INT4. We then compare nearest rounding, elementwise SR, and block-shared SSR against a high-precision baseline. All runs share initialization, data order, and optimizer settings.</p>
           <div class="experiment-strip"><span><strong>107.5M</strong> parameters</span><span><strong>INT4</strong> backward operands</span><span><strong>32</strong> values per block</span><span><strong>30k</strong> training steps</span></div>
           <figure class="chart-figure">
@@ -198,8 +191,7 @@
         </section>
 
         <section id="next">
-          <p class="section-label">Research in progress</p>
-          <h2>From a rounding rule to a training primitive</h2>
+          <h2>5. From a rounding rule to a training primitive</h2>
           <p>Subtracting a reproducible perturbation matters beyond optimizer-state storage: it also improves low-bit backpropagation. The next questions are practical. Does the effect hold across seeds and optimizers, and can the structured correction keep it at a useful systems cost?</p>
           <p>We are testing Muon in the same backward-quantization setup, separating the effects of subtraction and sharing, and building integer compensation and fused kernels. The goal is a rounding primitive that fits real training systems, with accuracy, memory, and runtime measured together. This note will be updated as results come in.</p>
           <div class="closing"><p>Interested in low-bit training or GEMM kernels?<br>We would be glad to compare notes.</p><a href="https://github.com/ZhanHeshen/SSR">Follow the SSR repository</a></div>
