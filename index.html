@@ -65,18 +65,18 @@
       <figure class="rounding-demo" aria-labelledby="demo-title">
         <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
         <div class="rounding-steps">
-          <div><span class="step-label">01 / Input</span><strong>x = 0.35</strong><small>Grid spacing Δ = 1</small></div>
+          <div><span class="step-label">01 / Input</span><strong class="input-value"><label for="rounding-x">x =</label> <input id="rounding-x" type="number" step="any" value="0.35" inputmode="decimal" aria-label="Input value x"></strong><small>Grid spacing Δ = 1</small></div>
           <span class="flow-arrow" aria-hidden="true">→</span>
           <div><span class="step-label">02 / Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
           <span class="flow-arrow" aria-hidden="true">→</span>
           <div><span class="step-label">03 / Round</span><strong>q = <span id="code-value">1</span></strong><small>The shared integer code</small></div>
         </div>
         <div class="reconstructions">
-          <div><span class="step-label">SR / Keep the rounded value</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><small>Error: <span id="sr-error">+0.65</span></small></div>
-          <div class="ssr-reconstruction"><span class="step-label">SSR / Subtract the same dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><small>Error: <span id="ssr-error">+0.35</span></small></div>
+          <div><span class="step-label">SR / Keep the rounded value</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><div class="rounding-error">Error: <output id="sr-error">+0.65</output></div></div>
+          <div class="ssr-reconstruction"><span class="step-label">SSR / Subtract the same dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><div class="rounding-error">Error: <output id="ssr-error">+0.35</output></div></div>
         </div>
         <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
-        <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
+        <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Change x or drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
       </figure>
           <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering.<sup><a href="#ref-dither">[1]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
           <p>With continuous uniform dither and no saturation, the SSR error is uniform on an interval of width Δ, <strong>independent of the input</strong>, with mean zero and variance Δ²/12. Compare that with the alternatives:</p>

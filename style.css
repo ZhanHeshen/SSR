@@ -35,6 +35,10 @@ h1 { font: 400 36px/1.25 var(--serif); letter-spacing: 0; margin: 0 0 14px; }
 .rounding-steps > div { text-align: center; }
 .step-label { display: block; font: 11px/1.6 var(--sans); color: var(--muted); }
 .rounding-steps strong { display: block; font: 400 25px/1.8 var(--math); white-space: nowrap; }
+#rounding-x { width: 3.8em; max-width: 100%; padding: 2px 4px; font: inherit; color: inherit; background: white; border: 1px solid #bbb; border-radius: 3px; }
+.rounding-error { font: 16px/1.6 var(--sans); color: var(--ink); }
+.rounding-error output { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ssr-reconstruction .rounding-error { color: var(--teal); }
 .rounding-demo small { font: 12px/1.6 var(--sans); color: var(--muted); }
 .flow-arrow { text-align: center; color: #aaa; font-size: 24px; }
 .reconstructions { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin: 24px 0; text-align: center; }
@@ -141,6 +145,9 @@ footer > a:last-child { margin-left: auto; }
   .flow-arrow { font-size: 17px; }
   .reconstructions { gap: 14px; }
   .decode-equation { font-size: 23px; }
+  #rounding-x { width: 3.5em; }
+  .rounding-error { font-size: 14px; }
+  .rounding-error output { font-size: 20px; }
   .dither-control { flex-wrap: wrap; gap: 10px; }
   .dither-control label { width: 100%; text-align: center; }
   .article-layout { padding: 10px 22px 52px; }

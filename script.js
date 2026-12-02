@@ -10,9 +10,16 @@ chartButtons.forEach(button => button.addEventListener('click', () => {
 
 // Inspect one shared rounding draw; statistical claims average over uniform dither.
 const ditherSlider = document.getElementById('dither');
+const roundingInput = document.getElementById('rounding-x');
 const signed = value => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 function updateRoundingDemo() {
-  const x = 0.35;
+  const x = roundingInput.valueAsNumber;
+  if (!Number.isFinite(x)) {
+    ['shifted-value', 'code-value', 'sr-value', 'ssr-value', 'sr-error', 'ssr-error'].forEach(id => {
+      document.getElementById(id).textContent = '—';
+    });
+    return;
+  }
   const u = Number(ditherSlider.value);
   const q = Math.round(x + u);
   const values = {
@@ -30,4 +37,5 @@ function updateRoundingDemo() {
   ditherSlider.setAttribute('aria-valuetext', signed(u));
 }
 ditherSlider.addEventListener('input', updateRoundingDemo);
+roundingInput.addEventListener('input', updateRoundingDemo);
 updateRoundingDemo();
