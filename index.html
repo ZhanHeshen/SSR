@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="SSR: Subtractive Stochastic Rounding. Unbiased like stochastic rounding, with the average error of nearest rounding, and a cheap structured correction for low-bit GEMM.">
-  <meta name="theme-color" content="#00866e">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="SSR: Rethinking Rounding for Low-Precision Computation">
   <meta property="og:description" content="Subtract the dither you added. Unbiased like stochastic rounding, with the average error of nearest rounding. INT4 backward training within 0.6% of the high-precision baseline's perplexity.">
   <meta property="og:url" content="https://zhanheshen.github.io/SSR/">
@@ -22,23 +22,26 @@
   <main id="top">
     <section class="hero">
       <div class="eyebrow">Research note <span>/</span> December 2026</div>
-      <h1>SSR: Rethinking Rounding<br><em>for Low-Precision Computation</em></h1>
-      <p class="subtitle">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again.</p>
-      <div class="tldr">
-        <span>TL;DR</span>
-        <ul>
-          <li><strong>Unbiased like SR, with the average error of nearest rounding.</strong> Subtracting the dither keeps the rounding unbiased and halves the average squared error of stochastic rounding.</li>
-          <li><strong>Cheap inside a GEMM.</strong> When dither is shared per block, the subtraction becomes a low-rank correction to an ordinary low-bit matrix product.</li>
-          <li><strong>It helps in training.</strong> With INT4 backward GEMMs in a 107M-parameter Llama-style model, SSR ends within <strong>0.6%</strong> of the high-precision perplexity. SR ends at +2.4% and nearest rounding at +16.6%.</li>
-        </ul>
-      </div>
-      <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
-        <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
-        <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
-        <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
-        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
-      </div>
-      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>Low-bit training · Research in progress</span></div>
+      <h1>SSR: Rethinking Rounding<br class="title-break"> for Low-Precision Computation</h1>
+      <p class="subtitle">From subtractive dithering to low-precision GEMM.</p>
+      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>Subtractive Stochastic Rounding</span></div>
+
+      <figure class="rounding-demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
+        <div class="rounding-steps">
+          <div><span class="step-label">01 / Input</span><strong>x = 0.35</strong><small>Grid spacing Δ = 1</small></div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <div><span class="step-label">02 / Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <div><span class="step-label">03 / Round</span><strong>q = <span id="code-value">1</span></strong><small>The shared integer code</small></div>
+        </div>
+        <div class="reconstructions">
+          <div><span class="step-label">SR / Keep the rounded value</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><small>Error: <span id="sr-error">+0.65</span></small></div>
+          <div class="ssr-reconstruction"><span class="step-label">SSR / Subtract the same dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><small>Error: <span id="ssr-error">+0.35</span></small></div>
+        </div>
+        <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
+        <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
+      </figure>
     </section>
 
     <div class="article-layout">
@@ -53,6 +56,21 @@
         <a href="#references">References</a>
       </aside>
       <article id="article">
+      <div class="tldr">
+        <span>TL;DR</span>
+        <ul>
+          <li><strong>Unbiased like SR, with the average error of nearest rounding.</strong> Subtracting the dither keeps the rounding unbiased and halves the average squared error of stochastic rounding.</li>
+          <li><strong>Cheap inside a GEMM.</strong> When dither is shared per block, the subtraction becomes a low-rank correction to an ordinary low-bit matrix product.</li>
+          <li><strong>It helps in training.</strong> With INT4 backward GEMMs in a 107M-parameter Llama-style model, SSR ends within <strong>0.6%</strong> of the high-precision perplexity. SR ends at +2.4% and nearest rounding at +16.6%.</li>
+        </ul>
+      </div>
+      <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
+        <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
+        <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
+        <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
+        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
+      </div>
+
         <p class="opening">Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round, and that choice determines the error the training run has to absorb.</p>
         <p>Our earlier work, <a href="https://arxiv.org/abs/2611.33951">BReD</a>, used replayable, block-shared dither to keep low-bit optimizer states (EMAs) stable. SSR takes the same idea to matrix multiplication. We start from a scalar rounding rule, derive a correction that fits inside a GEMM, and test it on low-bit backpropagation.</p>
         <div class="takeaway"><span>The question</span><p>Can we keep the useful randomness of stochastic rounding while removing the perturbation we deliberately added?</p></div>
@@ -150,7 +168,7 @@
           <figure class="chart-figure">
             <div class="chart-top"><span>Validation during training</span><div class="chart-tabs" role="group" aria-label="Chart metric"><button type="button" data-metric="loss" aria-pressed="true">Loss</button><button type="button" data-metric="ppl" aria-pressed="false">PPL</button></div></div>
             <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the high-precision baseline.">
-            <figcaption>Fixed validation subset; raw evaluations every 100 steps, without smoothing. <a href="assets/training-metrics.csv" download>Download curve data</a></figcaption>
+            <figcaption>Fixed validation subset; raw evaluations every 100 steps, without smoothing. <a id="chart-fullsize" href="assets/loss.svg" target="_blank" rel="noopener">Open full-size figure</a> · <a href="assets/training-metrics.csv" download>Download curve data</a></figcaption>
           </figure>
           <div class="table-wrap"><table>
             <caption>Final full validation · 247,296 GPT-2 BPE tokens · seed 0</caption>
@@ -171,7 +189,7 @@
             <dl class="setup">
               <dt>Model / data</dt><dd>24 layers, width 512, MLP width 1536, 8 heads, context 512; tied embedding and output head. WikiText-103 raw, GPT-2 BPE. PPL is per BPE token, not standard word-level WikiText PPL. Configuration follows <a href="https://github.com/karpathy/llama2.c">llama2.c</a>; this is not a released Llama model.</dd>
               <dt>Training</dt><dd>AdamW; learning rate 1e-4, linear warmup for 100 steps, then constant. Betas (0.9, 0.95), epsilon 1e-8. Weight decay 0.1 on matrices, zero on vectors; gradient norm clipping at 1. Batch size 8; 4,096 tokens per step. Quantization begins at the first update.</dd>
-              <dt>Quantized operations</dt><dd>Both operands in dX and dW for all 168 hidden linear layers. Symmetric INT4 codes −7 to 7, FP32 absmax/7 scale per 32 reduction entries. Forward, attention QK/PV backward, embeddings, output head, and normalization are not directly quantized. Master weights and AdamW states stay FP32.</dd>
+              <dt>Quantized operations</dt><dd>Both operands in dX and dW for all 168 hidden linear layers. Symmetric INT4 codes −7 to 7, FP32 absmax/7 scale per 32 reduction entries. Forward, attention QK/PV backward, embeddings, output head, and normalization are not directly quantized. The baseline uses BF16 mixed-precision computation; master weights and AdamW states stay FP32 in all runs.</dd>
               <dt>Finite dither</dt><dd>128 midpoint dither levels. SR uses elementwise randomness; SSR shares dither within each block of 32. Exact zeros are preserved, which also modifies the ideal shared-dither correction structure.</dd>
               <dt>Naming</dt><dd>SSR uses the BReD-style block-shared implementation and appears as <code>bred</code> in the logs and downloadable data. All four runs have identical training-batch hashes.</dd>
             </dl>

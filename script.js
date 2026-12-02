@@ -3,6 +3,31 @@ const chartButtons = document.querySelectorAll('[data-metric]');
 chartButtons.forEach(button => button.addEventListener('click', () => {
   const metric = button.dataset.metric;
   chart.src = `assets/${metric}.svg`;
+  document.getElementById('chart-fullsize').href = chart.src;
   chart.alt = `Validation ${metric === 'loss' ? 'loss' : 'perplexity'}: nearest rounding plateaus late in training; SR and block-shared SSR continue improving, with SSR generally closer to BF16.`;
   chartButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
 }));
+
+// Inspect one shared rounding draw; statistical claims average over uniform dither.
+const ditherSlider = document.getElementById('dither');
+const signed = value => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
+function updateRoundingDemo() {
+  const x = 0.35;
+  const u = Number(ditherSlider.value);
+  const q = Math.round(x + u);
+  const values = {
+    'shifted-value': (x + u).toFixed(2),
+    'dither-value': signed(u),
+    'code-value': String(q),
+    'sr-value': q.toFixed(2),
+    'ssr-value': (q - u).toFixed(2),
+    'sr-error': signed(q - x),
+    'ssr-error': signed(q - u - x),
+  };
+  Object.entries(values).forEach(([id, value]) => {
+    document.getElementById(id).textContent = value;
+  });
+  ditherSlider.setAttribute('aria-valuetext', signed(u));
+}
+ditherSlider.addEventListener('input', updateRoundingDemo);
+updateRoundingDemo();
