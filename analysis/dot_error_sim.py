@@ -3,6 +3,8 @@
 Blocks of 32 along the reduction axis, FP32 absmax/7 scale, codes in [-7, 7],
 128 midpoint dither levels, exact zeros preserved. A and B get independent dither.
 Reports bias and error variance of a.b relative to elementwise SR, on synthetic data.
+Note: SR error = SSR error + scale * u, so shared dither leaves a common offset in SR
+that adds coherently over correlated blocks; SSR subtracts it.
 """
 import json, sys
 import numpy as np
@@ -32,17 +34,22 @@ def data(kind, t, k, rng):
         return rng.standard_normal((t, k))
     if kind == 'heavy-tailed (t, 3 dof)':
         return rng.standard_t(3, (t, k))
-    if kind == 'block-correlated':
-        # Adversarial for sharing: entries within a block nearly equal.
+    if kind.startswith('correlated within block'):
+        # Shared per-block component plus independent noise.
+        spread = float(kind.split('spread ')[1].rstrip(')'))
         base = rng.standard_normal((t, k // BLOCK, 1))
-        return (base + 0.02 * rng.standard_normal((t, k // BLOCK, BLOCK))).reshape(t, k)
+        return (base + spread * rng.standard_normal((t, k // BLOCK, BLOCK))).reshape(t, k)
     raise ValueError(kind)
+
+KINDS = ['gaussian', 'heavy-tailed (t, 3 dof)',
+         'correlated within block (spread 0.3)',
+         'correlated within block (spread 0.02)']
 
 def run(trials, k, seed):
     rng = np.random.default_rng(seed)
     modes = ['nearest', 'sr-elem', 'sr-shared', 'ssr-elem', 'ssr-shared']
     out = {}
-    for kind in ['gaussian', 'heavy-tailed (t, 3 dof)', 'block-correlated']:
+    for kind in KINDS:
         a, b = data(kind, trials, k, rng), data(kind, trials, k, rng)
         exact = (a * b).sum(1)
         stats = {}

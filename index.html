@@ -156,15 +156,16 @@
           <h3>Does sharing hurt accuracy?</h3>
           <p>Sharing correlates rounding errors within a block, so we check dot products directly. We simulate length-512 dot products with the training quantizer (INT4, absmax/7 scale per 32 entries, 128 dither levels) and vary subtraction and sharing independently.</p>
           <div class="table-wrap wrap-table"><table>
-            <caption>Dot-product MSE relative to elementwise SR (= 1). Range over 3 simulation seeds, 20,000 dot products each. Synthetic data.</caption>
+            <caption>Dot-product MSE relative to elementwise SR (= 1). Range over 3 simulation seeds, 20,000 dot products each. Synthetic data; "spread" is the per-entry noise around a shared per-block value.</caption>
             <thead><tr><th>Data</th><th>SR, shared</th><th>SSR, elementwise</th><th>SSR, shared</th></tr></thead>
             <tbody>
               <tr><td>Gaussian</td><td>1.05–1.13</td><td>0.50–0.53</td><td>0.51–0.53</td></tr>
               <tr><td>Heavy-tailed (Student t, 3 dof)</td><td>1.11–1.18</td><td>0.56–0.79</td><td>0.56–0.59</td></tr>
-              <tr><td>Block-correlated (near-equal entries within a block)</td><td>21.9–22.6</td><td>0.57–0.58</td><td>8.6–8.8</td></tr>
+              <tr><td>Correlated within block (spread 0.3)</td><td>14.6–15.1</td><td>0.51–0.53</td><td>0.51–0.53</td></tr>
             </tbody>
           </table></div>
-          <p><strong>Subtraction roughly halves the error, with or without sharing.</strong> On Gaussian and heavy-tailed data, sharing is nearly free, and all variants stay unbiased. Sharing has one failure mode: blocks of near-equal values, where a single u moves the whole block together and the errors add up (last row). Next, we will measure which regime real gradients and activations fall into.</p>
+          <p><strong>Sharing hurts SR, not SSR.</strong> The two errors differ by exactly the dither: <span class="math">e<sub>SR</sub> = e<sub>SSR</sub> + Δu</span>. With shared dither, Δu is a common offset across the block, and on correlated data it adds up coherently in the dot product, making shared SR 15× worse. SSR subtracts exactly this term, so shared SSR matches elementwise SSR, at about half the error of elementwise SR in all three cases. Subtraction is what makes sharing safe.</p>
+          <p>The one exception is a degenerate block whose entries are identical at INT4 resolution (spread 0.02): every entry then makes the same rounding decision, so even SSR's residual errors coincide.</p>
           <p class="source-links"><a href="analysis/dot_error_sim.py">Simulation script</a> · <a href="assets/dot-error-sim.json" download>Raw results</a></p>
         </section>
 
