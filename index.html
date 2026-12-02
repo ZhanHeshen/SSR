@@ -13,8 +13,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
-  <script src="script.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=88fc814f9b6d">
+  <script src="script.js?v=7c0ccfcfe599" defer></script>
 </head>
 <body>
   <a class="skip" href="#article">Skip to article</a>
@@ -42,6 +42,14 @@
           <li><strong>It helps in training.</strong> With INT4 backward GEMMs in a 107M-parameter Llama-style model, SSR ends within <strong>0.6%</strong> of the high-precision perplexity. SR ends at +2.4% and nearest rounding at +16.6%.</li>
         </ul>
       </div>
+
+      <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
+        <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
+        <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
+        <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
+        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
+      </div>
+
       <figure class="rounding-demo" aria-labelledby="demo-title">
         <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
         <div class="rounding-steps">
@@ -58,12 +66,6 @@
         <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
         <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Change x or drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
       </figure>
-      <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
-        <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
-        <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
-        <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
-        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
-      </div>
 
         <p class="opening">Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round, and that choice determines the error the training run has to absorb.</p>
         <p>Our earlier work, <a href="https://arxiv.org/abs/2611.33951">BReD</a>, used replayable, block-shared dither to keep low-bit optimizer states (EMAs) stable. SSR takes the same idea to matrix multiplication. We start from a scalar rounding rule, derive a correction that fits inside a GEMM, and test it on low-bit backpropagation.</p>
