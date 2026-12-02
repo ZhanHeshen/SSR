@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=52c7a0141c1e">
+  <link rel="stylesheet" href="style.css?v=5b145e10357e">
   <script src="script.js?v=c1f2cb9d4c6f" defer></script>
 </head>
 <body>
@@ -81,7 +81,7 @@
             <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation">x̃<sub>SSR</sub> = Δ(q − u)</span></div>
           </div>
 
-          <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering.<sup><a href="#ref-dither">[1]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
+          <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering,<sup><a href="#ref-dither">[1]</a></sup> also used with a shared seed to compress federated-learning updates.<sup><a href="#ref-uveqfed">[5]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
           <p>With uniform dither, the SSR error is uniform on an interval of width Δ, <strong>independent of the input</strong>, with mean zero and variance Δ²/12. Compare that with the alternatives:</p>
           <div class="table-wrap error-table"><table>
             <caption>Scalar rounding error on a uniform grid. The last column averages over uniformly distributed r.</caption>
@@ -151,10 +151,26 @@
             <span class="mechanism-plus" aria-hidden="true">=</span>
             <div><span class="mechanism-label">Compute</span><strong>Product + correction</strong><small>Main GEMM + low-rank update</small></div>
           </div>
-          <p>Replaying dither from a seed and deterministic counters avoids storing a noise tensor. The low-bit codes can stay packed until the product and its correction are computed.</p>
+          <p>Because the dither is replayed from a seed and deterministic counters, it is known before the product is formed and never has to be stored. Two uses follow. In a GEMM, the correction needs only row and column sums of the codes plus the replayed dither, so it can be computed alongside the main product. In storage, a tensor can be kept as low-bit codes plus a seed, and the dither is subtracted when it is dequantized.</p>
 
           <h3>Does sharing hurt accuracy?</h3>
-          <p>Sharing correlates rounding errors within a block, so we check dot products directly. We simulate length-512 dot products with the training quantizer (INT4, absmax/7 scale per 32 entries, 128 dither levels) and vary subtraction and sharing independently.</p>
+          <p>Sharing correlates rounding errors within a block. For a single block, the covariance has a closed form.</p>
+          <div class="theorem">
+            <p><strong>Theorem (shared dither).</strong> Let the entries of a block share one dither u ∼ Uniform(−½, ½), with a fixed scale Δ and no saturation, and let r<sub>i</sub> = frac(x<sub>i</sub>/Δ). SR and SSR errors are zero-mean, and</p>
+            <div class="equation">Cov(e<sub>i</sub><sup>SR</sup>, e<sub>j</sub><sup>SR</sup>) = Δ²(min(r<sub>i</sub>, r<sub>j</sub>) − r<sub>i</sub>r<sub>j</sub>)</div>
+            <div class="equation">Cov(e<sub>i</sub><sup>SSR</sup>, e<sub>j</sub><sup>SSR</sup>) = Δ²κ(r<sub>i</sub> − r<sub>j</sub>), &nbsp; κ(d) = 1/12 − {d}(1 − {d})/2</div>
+            <p>where {d} is the fractional part. A dot product with fixed weights b has error variance Σ<sub>ij</sub> b<sub>i</sub>b<sub>j</sub> Cov(e<sub>i</sub>, e<sub>j</sub>). Two cases follow:</p>
+            <ul>
+              <li><strong>Spread positions</strong> (r<sub>i</sub> independent and uniform). Shared SSR has expected variance Δ²‖b‖²/12, the same as elementwise SSR. Shared SR exceeds elementwise SR by Δ²((Σb)² − ‖b‖²)/12, which grows when the weights in a block share a sign.</li>
+              <li><strong>Aligned positions</strong> (all r<sub>i</sub> equal). Shared SSR has variance Δ²(Σb)²/12, up to L times the elementwise value.</li>
+            </ul>
+          </div>
+          <p>The SR covariance and its (Σb)² penalty were derived for shared stochastic rounding in S3R-EC.<sup><a href="#ref-s3rec">[4]</a></sup> The SSR case follows from the same calculation. Since e<sub>SR</sub> = e<sub>SSR</sub> + Δu, subtraction removes the block-wide term Δu, and the remaining correlation depends only on the relative positions r<sub>i</sub> − r<sub>j</sub>. Because κ averages to zero over a period, this correlation cancels when positions are spread and accumulates only when they align.</p>
+          <details>
+            <summary>Proof sketch</summary>
+            <p>Write saw(t) = t − round(t). The SSR error is e<sub>i</sub> = −Δ·saw(x<sub>i</sub>/Δ + u). For uniform u, E[saw(u + a)·saw(u + b)] depends only on a − b. It is the autocorrelation of a sawtooth, κ(d) = Σ<sub>k≥1</sub> cos(2πkd)/(2π²k²), which equals 1/12 − {d}(1 − {d})/2. The SR error is e<sub>i</sub> + Δu, and E[saw(x<sub>i</sub>/Δ + u)·u] = κ(r<sub>i</sub>). Expanding gives κ(r<sub>i</sub> − r<sub>j</sub>) − κ(r<sub>i</sub>) − κ(r<sub>j</sub>) + 1/12, which simplifies to min(r<sub>i</sub>, r<sub>j</sub>) − r<sub>i</sub>r<sub>j</sub>. The cases use ∫κ = 0, κ(0) = 1/12, and E[min(r, s) − rs] = 1/12 for independent uniform r and s. <a href="analysis/shared_dither_theorem.py">Monte Carlo check</a></p>
+          </details>
+          <p>A simulation with the training quantizer (INT4, absmax/7 scale per 32 entries, 128 dither levels, length-512 dot products) shows the same pattern:</p>
           <div class="table-wrap wrap-table"><table>
             <caption>Dot-product MSE relative to elementwise SR (= 1). Range over 3 simulation seeds, 20,000 dot products each. Synthetic data; "spread" is the per-entry noise around a shared per-block value.</caption>
             <thead><tr><th>Data</th><th>SR, shared</th><th>SSR, elementwise</th><th>SSR, shared</th></tr></thead>
@@ -164,8 +180,7 @@
               <tr><td>Correlated within block (spread 0.3)</td><td>14.6–15.1</td><td>0.51–0.53</td><td>0.51–0.53</td></tr>
             </tbody>
           </table></div>
-          <p><strong>Subtraction removes the shared offset.</strong> The two errors differ by exactly the dither: <span class="math">e<sub>SR</sub> = e<sub>SSR</sub> + Δu</span>. With shared dither, Δu is a common offset across the block. On correlated data it adds up coherently in the dot product, and shared SR is about 15× worse than elementwise SR. SSR subtracts this term: in these three cases, shared SSR stays close to elementwise SSR, at about half the error of elementwise SR.</p>
-          <p>Sharing still costs SSR accuracy when a block's entries are nearly identical at INT4 resolution (spread 0.02). Every entry then makes the same rounding decision, the residual errors coincide, and shared SSR reaches about 9× the MSE of elementwise SR. How often real gradients and activations come close to this regime is what we will measure next.</p>
+          <p>With i.i.d. Gaussian data, Σb is small and sharing barely affects SR. When values within a block are correlated, (Σb)² is large: shared SR is about 15× worse than elementwise SR, while shared SSR stays at the elementwise SSR level, about half of elementwise SR. When a block's entries are nearly identical at INT4 resolution (spread 0.02, raw results), their positions align and shared SSR reaches about 9× elementwise SR, as the aligned case predicts. How often real gradients and activations come close to this regime is what we will measure next.</p>
           <p class="source-links"><a href="analysis/dot_error_sim.py">Simulation script</a> · <a href="assets/dot-error-sim.json" download>Raw results</a></p>
         </section>
 
@@ -222,6 +237,8 @@
             <li id="ref-dither">Classical subtractive dithering: <a href="https://web.stanford.edu/class/ee269/Lecture_dithering.pdf">Dithering and Stochastic Rounding, Stanford EE269</a>; <a href="https://uwspace.uwaterloo.ca/items/3e8336cc-a6ea-43c9-bdbc-7256bfdbcca8">R. A. Wannamaker, The Theory of Dithered Quantization</a>.</li>
             <li><a href="https://arxiv.org/abs/2611.33951">BReD: Block Replay Dithering for Stable Low-Bit EMA Optimizer States</a>. Our earlier work on low-bit optimizer states. <a href="https://github.com/ZhanHeshen/BReD">Code</a>.</li>
             <li>Model reference: <a href="https://github.com/karpathy/llama2.c">Karpathy’s llama2.c</a>.</li>
+            <li id="ref-s3rec">Z. Wang et al. <a href="https://arxiv.org/abs/2610.36587">Efficient Quantization Training with Stochastic Rounding via Structured Subspace Randomness</a> (S3R-EC). arXiv:2610.36587.</li>
+            <li id="ref-uveqfed">N. Shlezinger et al. <a href="https://arxiv.org/abs/2006.03262">UVeQFed: Universal Vector Quantization for Federated Learning</a>. IEEE Transactions on Signal Processing, 2021.</li>
           </ol>
         </section>
       </article>
