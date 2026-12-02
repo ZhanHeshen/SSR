@@ -2,6 +2,8 @@
 
 A research-progress blog on subtractive rounding, structured GEMM compensation, and preliminary low-bit training results.
 
+**[Read the blog](https://zhanheshen.github.io/SSR/)**
+
 The article is a working draft. The reported training experiment simulates low-bit operands followed by BF16 GEMM; it does not establish an end-to-end speedup or memory saving.
 
 ## Read locally
