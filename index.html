@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=c64637aefe29">
+  <link rel="stylesheet" href="style.css?v=34b6b24d422a">
   <script src="script.js?v=c1f2cb9d4c6f" defer></script>
 </head>
 <body>
@@ -79,9 +79,9 @@
           <p>Consider a uniform grid with step size Δ. Write <span class="math">x / Δ = k + r</span>, where <span class="math">0 ≤ r &lt; 1</span>. Nearest rounding is deterministic. Stochastic rounding (SR) picks one of the two neighboring grid points with probabilities that preserve the mean.</p>
           <p>SR is the same as nearest rounding after adding uniform dither <span class="math">u ∼ Uniform(−½, ½)</span>. The integer code is identical in both cases; the two methods differ only in how the value is reconstructed:</p>
           <div class="equation-stack" aria-label="SR and SSR equations">
-            <div><span class="eq-label">Integer code</span><span class="equation">q = round(x / Δ + u)</span></div>
-            <div><span class="eq-label">SR reconstruction</span><span class="equation">x̃<sub>SR</sub> = Δq</span></div>
-            <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation">x̃<sub>SSR</sub> = Δ(q − u)</span></div>
+            <div><span class="eq-label">Integer code</span><span class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="q equals round of x over delta plus u"><mrow><mi>q</mi><mo>=</mo><mi mathvariant="normal">round</mi><mrow><mo>(</mo><mrow><mi>x</mi><mo>/</mo><mi>Δ</mi><mo>+</mo><mi>u</mi></mrow><mo>)</mo></mrow></mrow></math></span></div>
+            <div><span class="eq-label">SR reconstruction</span><span class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="SR reconstruction: x tilde SR equals delta q"><mrow><msub><mover accent="true"><mi>x</mi><mo>~</mo></mover><mi mathvariant="normal">SR</mi></msub><mo>=</mo><mi>Δ</mi><mi>q</mi></mrow></math></span></div>
+            <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="SSR reconstruction: x tilde SSR equals delta times q minus u"><mrow><msub><mover accent="true"><mi>x</mi><mo>~</mo></mover><mi mathvariant="normal">SSR</mi></msub><mo>=</mo><mi>Δ</mi><mrow><mo>(</mo><mrow><mi>q</mi><mo>−</mo><mi>u</mi></mrow><mo>)</mo></mrow></mrow></math></span></div>
           </div>
 
           <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering,<sup><a href="#ref-dither">[1]</a></sup> also used with a shared seed to compress federated-learning updates.<sup><a href="#ref-uveqfed">[5]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
@@ -99,8 +99,8 @@
           <p>We could subtract the dither from each element before multiplying, but then the operands are high precision again and we lose the low-bit GEMM. Instead, expand the product.</p>
           <p>Let A<sub>q</sub> and B<sub>q</sub> denote the quantized operands <em>with scales applied, before dither subtraction</em>. Let D<sub>A</sub> and D<sub>B</sub> be their dither in the same units. Then:</p>
           <div class="formula-box">
-            <div class="equation">Ã = A<sub>q</sub> − D<sub>A</sub>, &nbsp; B̃ = B<sub>q</sub> − D<sub>B</sub></div>
-            <div class="equation main-equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − D<sub>A</sub>B<sub>q</sub> − A<sub>q</sub>D<sub>B</sub> + D<sub>A</sub>D<sub>B</sub></div>
+            <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Reconstructed A and B equal codes minus dither"><mrow><mover accent="true"><mi>A</mi><mo>~</mo></mover><mo>=</mo><msub><mi>A</mi><mi>q</mi></msub><mo>−</mo><msub><mi>D</mi><mi>A</mi></msub><mo>,</mo><mspace width="1em"/><mover accent="true"><mi>B</mi><mo>~</mo></mover><mo>=</mo><msub><mi>B</mi><mi>q</mi></msub><mo>−</mo><msub><mi>D</mi><mi>B</mi></msub></mrow></math></div>
+            <div class="equation main-equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Reconstructed product equals code product minus two dither terms plus the cross term"><mrow><mrow><mover accent="true"><mi>A</mi><mo>~</mo></mover><mover accent="true"><mi>B</mi><mo>~</mo></mover></mrow><mo>=</mo><mrow class="term-main"><msub><mi>A</mi><mi>q</mi></msub><msub><mi>B</mi><mi>q</mi></msub></mrow><mo>−</mo><msub><mi>D</mi><mi>A</mi></msub><msub><mi>B</mi><mi>q</mi></msub><mo>−</mo><msub><mi>A</mi><mi>q</mi></msub><msub><mi>D</mi><mi>B</mi></msub><mo>+</mo><msub><mi>D</mi><mi>A</mi></msub><msub><mi>D</mi><mi>B</mi></msub></mrow></math></div>
             <p><span class="term-main">Main low-bit product</span> + dither compensation</p>
           </div>
           <p>The identity is exact: it removes precisely the dither we added. With independent dither for A and B, the product is an unbiased estimate of AB.</p>
@@ -111,7 +111,7 @@
           <h2>3. Sharing dither gives the correction structure</h2>
           <p>Split the reduction dimension K into blocks of length L (L = 32 in our experiments). Suppose that, within one block, each row of A shares one dither value and each column of B shares one. Then <span class="math">D<sub>A</sub> = a1ᵀ</span> and <span class="math">D<sub>B</sub> = 1bᵀ</span>, where 1 is the all-ones vector of length L, and the block's correction collapses to row sums, column sums, and outer products:</p>
           <div class="formula-box">
-            <div class="equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − a(1ᵀB<sub>q</sub>) − (A<sub>q</sub>1)bᵀ + L abᵀ</div>
+            <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Block product with row sums, column sums, and outer-product correction"><mrow><mrow><mover accent="true"><mi>A</mi><mo>~</mo></mover><mover accent="true"><mi>B</mi><mo>~</mo></mover></mrow><mo>=</mo><mrow class="term-main"><msub><mi>A</mi><mi>q</mi></msub><msub><mi>B</mi><mi>q</mi></msub></mrow><mo>−</mo><mi>a</mi><mrow><mo>(</mo><mrow><msup><mn>1</mn><mi mathvariant="normal">T</mi></msup><msub><mi>B</mi><mi>q</mi></msub></mrow><mo>)</mo></mrow><mo>−</mo><mrow><mo>(</mo><mrow><msub><mi>A</mi><mi>q</mi></msub><mn>1</mn></mrow><mo>)</mo></mrow><msup><mi>b</mi><mi mathvariant="normal">T</mi></msup><mo>+</mo><mi>L</mi><mi>a</mi><msup><mi>b</mi><mi mathvariant="normal">T</mi></msup></mrow></math></div>
           </div>
           <figure class="rank-figure">
             <svg viewBox="0 0 640 170" role="img" aria-labelledby="rank-title rank-desc">
@@ -160,9 +160,9 @@
           <p>Sharing correlates rounding errors within a block. For a single block, the covariance has a closed form.</p>
           <div class="theorem">
             <p><strong>Theorem (shared dither).</strong> Let the entries of a block share one dither u ∼ Uniform(−½, ½), with a fixed scale Δ and no saturation, and let r<sub>i</sub> = frac(x<sub>i</sub>/Δ). SR and SSR errors are zero-mean, and</p>
-            <div class="equation">Cov(e<sub>i</sub><sup>SR</sup>, e<sub>j</sub><sup>SR</sup>) = Δ²(min(r<sub>i</sub>, r<sub>j</sub>) − r<sub>i</sub>r<sub>j</sub>)</div>
-            <div class="equation">Cov(e<sub>i</sub><sup>SSR</sup>, e<sub>j</sub><sup>SSR</sup>) = Δ²κ(r<sub>i</sub> − r<sub>j</sub>)</div>
-            <div class="equation equation-definition">κ(d) = 1/12 − {d}(1 − {d})/2</div>
+            <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Covariance of SR errors equals delta squared times min of r i and r j minus their product"><mrow><mi mathvariant="normal">Cov</mi><mrow><mo>(</mo><mrow><msubsup><mi>e</mi><mi>i</mi><mi mathvariant="normal">SR</mi></msubsup><mo>,</mo><msubsup><mi>e</mi><mi>j</mi><mi mathvariant="normal">SR</mi></msubsup></mrow><mo>)</mo></mrow><mo>=</mo><msup><mi>Δ</mi><mn>2</mn></msup><mrow><mo>(</mo><mrow><mi mathvariant="normal">min</mi><mrow><mo>(</mo><mrow><msub><mi>r</mi><mi>i</mi></msub><mo>,</mo><msub><mi>r</mi><mi>j</mi></msub></mrow><mo>)</mo></mrow><mo>−</mo><msub><mi>r</mi><mi>i</mi></msub><msub><mi>r</mi><mi>j</mi></msub></mrow><mo>)</mo></mrow></mrow></math></div>
+            <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Covariance of SSR errors equals delta squared times kappa of r i minus r j"><mrow><mi mathvariant="normal">Cov</mi><mrow><mo>(</mo><mrow><msubsup><mi>e</mi><mi>i</mi><mi mathvariant="normal">SSR</mi></msubsup><mo>,</mo><msubsup><mi>e</mi><mi>j</mi><mi mathvariant="normal">SSR</mi></msubsup></mrow><mo>)</mo></mrow><mo>=</mo><msup><mi>Δ</mi><mn>2</mn></msup><mi>κ</mi><mrow><mo>(</mo><mrow><msub><mi>r</mi><mi>i</mi></msub><mo>−</mo><msub><mi>r</mi><mi>j</mi></msub></mrow><mo>)</mo></mrow></mrow></math></div>
+            <div class="equation equation-definition"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Kappa of d equals one twelfth minus fractional d times one minus fractional d over two"><mrow><mi>κ</mi><mrow><mo>(</mo><mi>d</mi><mo>)</mo></mrow><mo>=</mo><mfrac><mn>1</mn><mn>12</mn></mfrac><mo>−</mo><mfrac><mrow><mrow><mo>{</mo><mi>d</mi><mo>}</mo></mrow><mrow><mo>(</mo><mrow><mn>1</mn><mo>−</mo><mrow><mo>{</mo><mi>d</mi><mo>}</mo></mrow></mrow><mo>)</mo></mrow></mrow><mn>2</mn></mfrac></mrow></math></div>
             <p>where {d} is the fractional part. A dot product with fixed weights b has error variance Σ<sub>ij</sub> b<sub>i</sub>b<sub>j</sub> Cov(e<sub>i</sub>, e<sub>j</sub>). Two cases follow:</p>
             <ul>
               <li><strong>Spread positions</strong> (r<sub>i</sub> independent, uniform, and independent of b). Shared SSR has expected variance Δ²‖b‖²/12, the same as elementwise SSR. Shared SR exceeds elementwise SR by Δ²((Σb)² − ‖b‖²)/12, which grows when the weights in a block share a sign.</li>
