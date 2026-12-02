@@ -68,6 +68,27 @@ def statistics(L=32, seed=1, draws=4000):
         phi = 0.5 * (1 + erf(sqrt(5 / 4) * m / sqrt(2)))
         print(f'{name:26s} m={m:.2f}  ratio={ratio:.3f} vs {1 / (1 + m * m):.3f}  P(win)={win:.3f} vs {phi:.3f}')
 
+def gemm(L=32, N=5, seed=2, draws=3000):
+    """Expected output-row covariance under spread positions:
+    SSR -> B'B/12, elementwise SR -> B'B/6, shared SR -> B'B/12 + s s'/12, s = 1'B."""
+    rng = np.random.default_rng(seed)
+    B = rng.standard_normal((L, N)) + 0.8
+    s = B.sum(0)
+    def cov(r, mode):
+        d = r[:, None] - r[None, :]
+        k = kappa(d)
+        if mode == 'ssr':
+            return k
+        if mode == 'sr-shared':
+            return np.minimum(r[:, None], r[None, :]) - np.outer(r, r)
+        return np.diag(r * (1 - r))
+    pred = {'ssr': B.T @ B / 12, 'sr-elem': B.T @ B / 6, 'sr-shared': B.T @ B / 12 + np.outer(s, s) / 12}
+    for mode in pred:
+        avg = sum(B.T @ cov(rng.random(L), mode) @ B for _ in range(draws)) / draws
+        err = np.linalg.norm(avg - pred[mode]) / np.linalg.norm(pred[mode])
+        print(f'GEMM output covariance {mode:9s} relative error vs prediction: {err:.4f}')
+
 if __name__ == '__main__':
     main()
     statistics()
+    gemm()
