@@ -151,7 +151,7 @@
             <span class="mechanism-plus" aria-hidden="true">=</span>
             <div><span class="mechanism-label">Compute</span><strong>Product + correction</strong><small>Main GEMM + low-rank update</small></div>
           </div>
-          <p>Because the dither is replayed from a seed and deterministic counters, it is known before the product is formed and never has to be stored. In principle, this enables two uses, which we have not yet implemented. In a GEMM, the correction needs only row and column sums of the codes plus the replayed dither, so it could be computed alongside the main product. In storage, a tensor could be kept as low-bit codes plus a seed, with the dither subtracted at dequantization.</p>
+          <p>Because the dither is replayed from a seed and deterministic counters, it is known before the product is formed and never has to be stored. In principle, this lets SSR work in two settings, which we have not yet implemented. Inside a GEMM, the correction needs only row and column sums of the codes plus the replayed dither, so it could be computed alongside the main product. For low-bit storage, a tensor could be kept as codes plus a seed, with the dither subtracted at dequantization.</p>
 
           <h3>Does sharing hurt accuracy?</h3>
           <p>Sharing correlates rounding errors within a block. For a single block, the covariance has a closed form.</p>
