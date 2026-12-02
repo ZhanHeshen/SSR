@@ -46,5 +46,28 @@ def main(L=32, seed=0):
         diff = b.sum() * (b @ (r * (1 - r) - 1 / 12))
         print(f'  SR - SSR    formula={diff:9.4f}  monte-carlo={mc["sr-shared"] - mc["ssr-shared"]:9.4f}')
 
+def statistics(L=32, seed=1, draws=4000):
+    """Check E[Var_SR - Var_SSR] = gamma (sum b)^2, the expected-variance ratio
+    1/(1 + m^2) for uniform positions, and P(SSR wins) ~ Phi(sqrt(5/4) m)."""
+    from math import erf, sqrt
+    rng = np.random.default_rng(seed)
+    g = lambda r: r * (1 - r) - 1 / 12
+    for name, sample in [('uniform', lambda n: rng.random(n)),
+                         ('near grid, Beta(0.2, 0.2)', lambda n: rng.beta(0.2, 0.2, n)),
+                         ('mid-cell, Beta(4, 4)', lambda n: rng.beta(4, 4, n))]:
+        gamma = np.mean(g(sample(10 ** 6)))
+        b = 1 + 0.5 * rng.standard_normal(L)
+        d = np.mean([b.sum() * (b @ g(sample(L))) for _ in range(20000)])
+        print(f'{name:26s} gamma={gamma:+.4f}  E[diff]={d:8.3f}  gamma*(sum b)^2={gamma * b.sum() ** 2:8.3f}')
+    for name, b in [('iid Gaussian weights', rng.standard_normal(L)),
+                    ('same-sign weights', 1 + 0.3 * rng.standard_normal(L))]:
+        m = abs(b.sum()) / np.linalg.norm(b)
+        th = [theory(np.arange(L) + rng.random(L), b) for _ in range(draws)]
+        ratio = np.mean([t['ssr-shared'] for t in th]) / np.mean([t['sr-shared'] for t in th])
+        win = np.mean([b.sum() * (b @ g(rng.random(L))) > 0 for _ in range(20000)])
+        phi = 0.5 * (1 + erf(sqrt(5 / 4) * m / sqrt(2)))
+        print(f'{name:26s} m={m:.2f}  ratio={ratio:.3f} vs {1 / (1 + m * m):.3f}  P(win)={win:.3f} vs {phi:.3f}')
+
 if __name__ == '__main__':
     main()
+    statistics()

@@ -180,3 +180,4 @@ footer > a:last-child { margin-left: auto; }
   .rounding-steps strong { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.theorem ul + p { margin-top: 16px; }
