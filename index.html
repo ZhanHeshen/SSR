@@ -62,8 +62,6 @@
             <div><span class="eq-label">SR reconstruction</span><span class="equation">x̃<sub>SR</sub> = Δq</span></div>
             <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation">x̃<sub>SSR</sub> = Δ(q − u)</span></div>
           </div>
-          <details class="demo-details">
-            <summary>Explore a rounding step</summary>
       <figure class="rounding-demo" aria-labelledby="demo-title">
         <h2 id="demo-title">Same rounding. Different reconstruction.</h2>
         <div class="rounding-steps">
@@ -80,7 +78,6 @@
         <div class="dither-control"><label for="dither">Explore a dither value</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
         <figcaption id="demo-caption">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again. Drag the slider to inspect one draw; individual errors need not be smaller with SSR. The unbiasedness statement averages over uniform dither.</figcaption>
       </figure>
-          </details>
           <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering.<sup><a href="#ref-dither">[1]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
           <p>With continuous uniform dither and no saturation, the SSR error is uniform on an interval of width Δ, <strong>independent of the input</strong>, with mean zero and variance Δ²/12. Compare that with the alternatives:</p>
           <div class="table-wrap error-table"><table>
