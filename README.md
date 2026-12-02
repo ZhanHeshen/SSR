@@ -6,7 +6,7 @@ A research-progress blog on subtractive rounding, structured GEMM compensation, 
 
 **[Read the blog](https://zhanheshen.github.io/SSR/)**
 
-The article is a working draft. The reported training experiment simulates low-bit operands followed by BF16 GEMM; it does not establish an end-to-end speedup or memory saving.
+The article is a research note in progress. The reported training experiment simulates low-bit operands followed by BF16 GEMM; it does not establish an end-to-end speedup or memory saving.
 
 ## Read locally
 
@@ -28,6 +28,6 @@ In **Settings → Pages**, select **Deploy from a branch**, then **main / (root)
 - `style.css`, `script.js`: responsive styling and loss/PPL chart toggle.
 - `assets/`: vector figures and the validation metrics behind them.
 
-The `bred` entries in the data correspond to the block-shared implementation described as **SSR · shared32** in this note. Full-validation results and fixed-subset training curves are kept distinct.
+The `bred` entries in the data correspond to the block-shared implementation described as **SSR (block-shared, 32)** in this note. Full-validation results and fixed-subset training curves are kept distinct.
 
 Earlier work: [BReD paper](https://arxiv.org/abs/2611.33951) · [BReD code](https://github.com/ZhanHeshen/BReD).

@@ -3,8 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SSR: Subtractive Stochastic Rounding. A research note on structured dither compensation for low-bit GEMM and preliminary language-model training results.">
+  <meta name="description" content="SSR: Subtractive Stochastic Rounding. Unbiased like stochastic rounding, with the average error of nearest rounding, and a cheap structured correction for low-bit GEMM.">
   <meta name="theme-color" content="#00866e">
+  <meta property="og:title" content="SSR: Rethinking Rounding for Low-Precision Computation">
+  <meta property="og:description" content="Subtract the dither you added. Unbiased like stochastic rounding, with the average error of nearest rounding. INT4 backward training within 0.6% of the high-precision baseline's perplexity.">
+  <meta property="og:url" content="https://zhanheshen.github.io/SSR/">
+  <meta property="og:type" content="article">
   <title>SSR: Rethinking Rounding for Low-Precision Computation</title>
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
@@ -17,10 +21,23 @@
   </header>
   <main id="top">
     <section class="hero">
-      <div class="eyebrow">Research notes <span>/</span> December 2, 2026 <span>/</span> Working draft</div>
+      <div class="eyebrow">Research note <span>/</span> December 2026</div>
       <h1>SSR: Rethinking Rounding<br><em>for Low-Precision Computation</em></h1>
-      <p class="subtitle">From subtractive dithering to low-precision GEMM.</p>
-      <p class="hero-summary">Randomness can make rounding unbiased. Keeping the random perturbation in the reconstructed value is a separate choice. We explore what happens when we subtract it—and move that subtraction into matrix multiplication.</p>
+      <p class="subtitle">Stochastic rounding adds noise to stay unbiased. If the noise can be replayed from a seed, we can subtract it again.</p>
+      <div class="tldr">
+        <span>TL;DR</span>
+        <ul>
+          <li><strong>Unbiased like SR, with the average error of nearest rounding.</strong> Subtracting the dither keeps the rounding unbiased and halves the average squared error of stochastic rounding.</li>
+          <li><strong>Cheap inside a GEMM.</strong> When dither is shared per block, the subtraction becomes a low-rank correction to an ordinary low-bit matrix product.</li>
+          <li><strong>It helps in training.</strong> With INT4 backward GEMMs in a 107M-parameter Llama-style model, SSR ends within <strong>0.6%</strong> of the high-precision perplexity. SR ends at +2.4% and nearest rounding at +16.6%.</li>
+        </ul>
+      </div>
+      <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
+        <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
+        <div><strong>+2.4%</strong><span>Stochastic rounding</span></div>
+        <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
+        <p>Validation perplexity gap to the high-precision baseline, INT4 backward GEMMs, 30k steps. <a href="#results">Details and caveats</a></p>
+      </div>
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>Low-bit training · Research in progress</span></div>
     </section>
 
@@ -30,93 +47,133 @@
         <a href="#rounding">A rounding rule</a>
         <a href="#gemm">From scalars to GEMM</a>
         <a href="#structure">Sharing gives structure</a>
-        <a href="#results">An early training result</a>
+        <a href="#results">Training result</a>
         <a href="#next">What comes next</a>
+        <a href="#cite">Citation</a>
         <a href="#references">References</a>
       </aside>
       <article id="article">
-        <p class="opening">Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round. That choice changes the error a training system has to absorb.</p>
-        <p>Our earlier work, <a href="https://arxiv.org/abs/2611.33951">BReD</a>, studies this problem in optimizer states updated by exponential moving averages. Here we take the next step: start with a scalar rounding rule, derive a matrix-product correction, and test its numerical behavior in low-bit backpropagation.</p>
+        <p class="opening">Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round, and that choice determines the error the training run has to absorb.</p>
+        <p>Our earlier work, <a href="https://arxiv.org/abs/2611.33951">BReD</a>, used replayable, block-shared dither to keep low-bit optimizer states (EMAs) stable. SSR takes the same idea to matrix multiplication. We start from a scalar rounding rule, derive a correction that fits inside a GEMM, and test it on low-bit backpropagation.</p>
         <div class="takeaway"><span>The question</span><p>Can we keep the useful randomness of stochastic rounding while removing the perturbation we deliberately added?</p></div>
 
         <section id="rounding">
           <p class="section-label">The starting point</p>
           <h2>A rounding rule with a subtraction</h2>
-          <p>Consider a uniform grid with step size Δ. Write <span class="math">x / Δ = k + r</span>, where <span class="math">0 ≤ r &lt; 1</span>. Nearest rounding is deterministic. Stochastic rounding (SR) chooses the adjacent grid points with probabilities that preserve the mean.</p>
-          <p>SR can also be written as nearest rounding after adding uniform dither. Let <span class="math">u ∼ Uniform(−½, ½)</span>. The same integer code supports two reconstructions:</p>
+          <p>Consider a uniform grid with step size Δ. Write <span class="math">x / Δ = k + r</span>, where <span class="math">0 ≤ r &lt; 1</span>. Nearest rounding is deterministic. Stochastic rounding (SR) picks one of the two neighboring grid points with probabilities that preserve the mean.</p>
+          <p>SR is the same as nearest rounding after adding uniform dither <span class="math">u ∼ Uniform(−½, ½)</span>. The integer code is identical in both cases; the two methods differ only in how the value is reconstructed:</p>
           <div class="equation-stack" aria-label="SR and SSR equations">
             <div><span class="eq-label">Integer code</span><span class="equation">q = round(x / Δ + u)</span></div>
             <div><span class="eq-label">SR reconstruction</span><span class="equation">x̃<sub>SR</sub> = Δq</span></div>
             <div class="eq-highlight"><span class="eq-label">SSR reconstruction</span><span class="equation">x̃<sub>SSR</sub> = Δ(q − u)</span></div>
           </div>
-          <p>We call this <strong>subtractive stochastic rounding (SSR)</strong> in this note. Its scalar mechanism is classical subtractive dithering; our focus is its application to low-bit GEMM and training, rather than a claim to have invented subtractive dither.</p>
-          <p>With continuous uniform dither, fixed Δ, and no saturation, the SSR error is uniform on an interval of width Δ and independent of the scalar input. Its mean is zero and its variance is Δ²/12. These are the standard subtractive-dither properties.<sup><a href="#ref-dither">[1]</a></sup></p>
-          <div class="table-wrap"><table>
-            <caption>Scalar error, conditional on x; ideal uniform-grid setting</caption>
-            <thead><tr><th>Rounding</th><th>Mean error</th><th>Mean squared error</th></tr></thead>
-            <tbody><tr><td>Nearest</td><td>Generally nonzero</td><td>Δ² min(r², (1 − r)²)</td></tr><tr><td>SR</td><td>0</td><td>Δ² r(1 − r)</td></tr><tr class="highlight"><td>SSR</td><td>0</td><td>Δ² / 12</td></tr></tbody>
+          <p>We call this <strong>subtractive stochastic rounding (SSR)</strong>. The scalar mechanism is classical subtractive dithering.<sup><a href="#ref-dither">[1]</a></sup> Our contribution is making it work inside low-bit GEMMs and training.</p>
+          <p>With continuous uniform dither and no saturation, the SSR error is uniform on an interval of width Δ, <strong>independent of the input</strong>, with mean zero and variance Δ²/12. Compare that with the alternatives:</p>
+          <div class="table-wrap error-table"><table>
+            <caption>Scalar rounding error in the ideal uniform-grid setting</caption>
+            <thead><tr><th>Rounding</th><th>Mean error</th><th>MSE given x</th><th>MSE averaged over r</th></tr></thead>
+            <tbody><tr><td>Nearest</td><td>Generally nonzero</td><td>Δ² min(r², (1 − r)²)</td><td>Δ² / 12</td></tr><tr><td>SR</td><td>0</td><td>Δ² r(1 − r)</td><td>Δ² / 6</td></tr><tr class="highlight"><td>SSR</td><td>0</td><td>Δ² / 12</td><td>Δ² / 12</td></tr></tbody>
           </table></div>
-          <p>The distinction is <strong>input-independent scalar error statistics</strong>, not a pointwise guarantee of lower error. Near a grid point, SR can have lower variance than SSR. Sharing dither also creates correlations between elements, so a scalar result alone does not establish a GEMM or training advantage.</p>
+          <p>SSR is unbiased like SR, and its error averaged over r matches nearest rounding, <strong>half that of SR</strong>. The gain is on average, not at every point: when x sits close to a grid point, SR's error is smaller. Unlike SR, the SSR error does not depend on where a value falls between grid points, so it adds the same zero-mean noise to every entry.</p>
         </section>
 
         <section id="gemm">
           <p class="section-label">The bridge to computation</p>
           <h2>Do the subtraction inside the product</h2>
-          <p>Subtracting dither element by element before a matrix multiplication is straightforward, but materializing high-precision reconstructed operands gives up the opportunity to use a low-bit main GEMM. Instead, expand the product.</p>
+          <p>We could subtract the dither from each element before multiplying, but then the operands are high precision again and we lose the low-bit GEMM. Instead, expand the product.</p>
           <p>Let A<sub>q</sub> and B<sub>q</sub> denote the quantized operands <em>with scales applied, before dither subtraction</em>. Let D<sub>A</sub> and D<sub>B</sub> be their dither in the same units. Then:</p>
           <div class="formula-box">
-            <div class="equation">Ã = A<sub>q</sub> − D<sub>A</sub>, &nbsp; B̃ = B<sub>q</sub> − D<sub>B</sub></div>
-            <div class="equation main-equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − D<sub>A</sub>B<sub>q</sub> − A<sub>q</sub>D<sub>B</sub> + D<sub>A</sub>D<sub>B</sub></div>
-            <p><span class="term-main">Main quantized product</span> + dither compensation</p>
+            <div class="equation">Ã = A<sub>q</sub> − D<sub>A</sub>, &nbsp; B̃ = B<sub>q</sub> − D<sub>B</sub></div>
+            <div class="equation main-equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − D<sub>A</sub>B<sub>q</sub> − A<sub>q</sub>D<sub>B</sub> + D<sub>A</sub>D<sub>B</sub></div>
+            <p><span class="term-main">Main low-bit product</span> + dither compensation</p>
           </div>
-          <p>This identity is exact for the reconstructed operands. It does not recover AB exactly: rounding error remains. What it removes is the known dither component. Scales still have to be handled in the implementation; arbitrary block scales cannot simply be pulled outside one ordinary integer GEMM.</p>
-          <p>Under ideal unbiased reconstructions and independent dither streams for the two fixed operands, the reconstructed product is unbiased as well. This is a conditional statement about a matrix product—not a guarantee that a whole nonlinear training trajectory is unbiased.</p>
+          <p>The identity is exact for the reconstructed operands. It removes the known dither, while the rounding error itself remains. In the ideal setting, with independent dither for the two operands, the reconstructed product is an unbiased estimate of AB.</p>
+          <p>Written this way, the correction terms are as dense as the main product, so they cost about as much. The next step makes them cheap.</p>
         </section>
 
         <section id="structure">
-          <p class="section-label">Making the correction practical</p>
+          <p class="section-label">Making the correction cheap</p>
           <h2>Sharing dither gives the correction structure</h2>
-          <p>Independent dither produces dense correction operands. If A shares one scaled dither value per row and B shares one per column along the reduction dimension K, then <span class="math">D<sub>A</sub> = a1ᵀ</span> and <span class="math">D<sub>B</sub> = 1bᵀ</span>. The correction becomes:</p>
+          <p>Suppose that, within a block along the reduction dimension K, each row of A shares one dither value and each column of B shares one. Then <span class="math">D<sub>A</sub> = a1ᵀ</span> and <span class="math">D<sub>B</sub> = 1bᵀ</span>, and the correction collapses to row sums, column sums, and outer products:</p>
           <div class="formula-box">
-            <div class="equation">ÃB̃ = A<sub>q</sub>B<sub>q</sub> − a(1ᵀB<sub>q</sub>) − (A<sub>q</sub>1)bᵀ + Kabᵀ</div>
-            <p>Row and column reductions, followed by outer-product corrections.</p>
+            <div class="equation">ÃB̃ = <span class="term-main">A<sub>q</sub>B<sub>q</sub></span> − a(1ᵀB<sub>q</sub>) − (A<sub>q</sub>1)bᵀ + K abᵀ</div>
           </div>
-          <p>For blocks of 32 along K, the same expansion applies separately to each block, and the partial products and corrections are summed. Smaller blocks improve scale locality but require more correction work. That tradeoff is central to the system design.</p>
+          <figure class="rank-figure">
+            <svg viewBox="0 0 640 170" role="img" aria-labelledby="rank-title rank-desc">
+              <title id="rank-title">Structure of the shared-dither correction</title>
+              <desc id="rank-desc">The product equals a dense low-bit GEMM minus two column-times-row outer products plus a scaled outer product. All correction terms are rank one per block.</desc>
+              <g font-family="Georgia, serif" font-size="15" fill="#152438" text-anchor="middle">
+                <rect x="20" y="22" width="96" height="96" rx="3" fill="#eef7f4" stroke="#00866e" stroke-width="1.5"/>
+                <text x="68" y="76">A<tspan font-size="11" dy="4">q</tspan><tspan dy="-4">B</tspan><tspan font-size="11" dy="4">q</tspan></text>
+                <text x="140" y="76" font-size="24" fill="#5d6a79">−</text>
+                <rect x="160" y="22" width="14" height="96" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <rect x="180" y="22" width="96" height="14" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <text x="167" y="136" font-size="13">a</text>
+                <text x="228" y="56" font-size="13">1ᵀB<tspan font-size="10" dy="3">q</tspan></text>
+                <text x="300" y="76" font-size="24" fill="#5d6a79">−</text>
+                <rect x="320" y="22" width="14" height="96" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <rect x="340" y="22" width="96" height="14" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <text x="327" y="136" font-size="13">A<tspan font-size="10" dy="3">q</tspan><tspan dy="-3">1</tspan></text>
+                <text x="388" y="56" font-size="13">bᵀ</text>
+                <text x="460" y="76" font-size="24" fill="#5d6a79">+</text>
+                <text x="484" y="76">K</text>
+                <rect x="500" y="22" width="14" height="96" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <rect x="520" y="22" width="96" height="14" rx="2" fill="#dfe5e9" stroke="#5d6a79"/>
+                <text x="507" y="136" font-size="13">a</text>
+                <text x="568" y="56" font-size="13">bᵀ</text>
+              </g>
+              <g font-family="Inter, -apple-system, sans-serif" font-size="11" fill="#5d6a79" text-anchor="middle">
+                <text x="68" y="160" fill="#00866e" font-weight="600">low-bit GEMM</text>
+                <text x="228" y="160">column sums of B</text>
+                <text x="388" y="160">row sums of A</text>
+                <text x="558" y="160">scalar outer product</text>
+              </g>
+            </svg>
+            <figcaption>Per block, the correction is one dense low-bit GEMM plus outer products of vectors. The vectors are row and column sums the kernel can compute on the fly.</figcaption>
+          </figure>
+          <p>With blocks of 32 along K, the same expansion applies to each block and the results are summed. Within each block, the three correction terms combine into a rank-2 update: <span class="math">−a(1ᵀB<sub>q</sub> − K bᵀ) − (A<sub>q</sub>1)bᵀ</span>. Across all blocks, the correction is therefore a skinny matrix product with inner dimension K/16, about <strong>1/16 of the main product's multiply-adds</strong> before any fusion. Smaller blocks track scales more closely but cost more correction work; that tradeoff is central to the system design.</p>
           <div class="mechanism" aria-label="Proposed representation and computation">
             <div><span class="mechanism-label">Store</span><strong>Low-bit codes</strong><small>Block scales + replay metadata</small></div>
             <span class="mechanism-plus" aria-hidden="true">+</span>
             <div><span class="mechanism-label">Regenerate</span><strong>Shared dither</strong><small>Seed + deterministic counters</small></div>
             <span class="mechanism-plus" aria-hidden="true">=</span>
-            <div><span class="mechanism-label">Compute</span><strong>Product + correction</strong><small>A structured GEMM formulation</small></div>
+            <div><span class="mechanism-label">Compute</span><strong>Product + correction</strong><small>Main GEMM + low-rank update</small></div>
           </div>
-          <p>A seed and deterministic counters let us regenerate dither instead of storing a full noise tensor. Codes still need their scales and layout metadata. The formulation offers a route to compact storage and fused compensation; whether it is faster depends on reductions, memory traffic, fusion, and hardware. We are not claiming an end-to-end speedup here.</p>
+          <p>Because the dither is regenerated from a seed and deterministic counters, no noise tensor has to be stored. This opens a path to compact storage and a fused compensation kernel. Actual speed will depend on memory traffic, fusion, and hardware, which we have not yet measured.</p>
         </section>
 
         <section id="results">
           <p class="section-label">An early experiment</p>
           <h2>Does this difference survive training?</h2>
-          <p>We compared nearest rounding, independent SR, and a block-shared SSR implementation in a 24-layer Llama-like language model. All three quantize the operands of the hidden linear layers’ backward GEMMs. Model initialization, data order, and optimizer settings are shared across runs.</p>
+          <p>We quantize both operands of every backward GEMM in the hidden linear layers of a 24-layer Llama-style language model to INT4. We then compare nearest rounding, elementwise SR, and block-shared SSR against a high-precision baseline. All runs share initialization, data order, and optimizer settings.</p>
           <div class="experiment-strip"><span><strong>107.5M</strong> parameters</span><span><strong>INT4</strong> backward operands</span><span><strong>32</strong> values per block</span><span><strong>30k</strong> training steps</span></div>
           <figure class="chart-figure">
             <div class="chart-top"><span>Validation during training</span><div class="chart-tabs" role="group" aria-label="Chart metric"><button type="button" data-metric="loss" aria-pressed="true">Loss</button><button type="button" data-metric="ppl" aria-pressed="false">PPL</button></div></div>
-            <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the BF16 baseline.">
-            <figcaption>Fixed validation subset; raw evaluations every 100 steps, without smoothing. SSR is labeled <code>bred</code> in the experiment logs. <a href="assets/training-metrics.csv" download>Download curve data</a></figcaption>
+            <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the high-precision baseline.">
+            <figcaption>Fixed validation subset; raw evaluations every 100 steps, without smoothing. <a href="assets/training-metrics.csv" download>Download curve data</a></figcaption>
           </figure>
           <div class="table-wrap"><table>
             <caption>Final full validation · 247,296 GPT-2 BPE tokens · seed 0</caption>
-            <thead><tr><th>Method</th><th>Loss</th><th>PPL</th><th>PPL vs. BF16</th></tr></thead>
-            <tbody><tr><td>High precision (BF16)</td><td>3.8366</td><td>46.37</td><td>—</td></tr><tr><td>Nearest rounding</td><td>3.9904</td><td>54.08</td><td>+16.63%</td></tr><tr><td>Stochastic rounding</td><td>3.8602</td><td>47.48</td><td>+2.39%</td></tr><tr class="highlight"><td>SSR · shared32</td><td>3.8426</td><td>46.65</td><td>+0.60%</td></tr></tbody>
+            <thead><tr><th>Method</th><th>Loss</th><th>PPL</th><th>PPL vs. baseline</th></tr></thead>
+            <tbody><tr><td>High precision (BF16)</td><td>3.8366</td><td>46.37</td><td>—</td></tr><tr><td>Nearest rounding</td><td>3.9904</td><td>54.08</td><td>+16.63%</td></tr><tr><td>Stochastic rounding</td><td>3.8602</td><td>47.48</td><td>+2.39%</td></tr><tr class="highlight"><td>SSR (block-shared, 32)</td><td>3.8426</td><td>46.65</td><td>+0.60%</td></tr></tbody>
           </table></div>
-          <p>In this run, nearest rounding increasingly falls behind. SSR finishes closest to BF16 and ahead of SR. The result supports a training benefit in this setting; it does not establish that the SSR–SR gap must grow with training length or that the advantage generalizes across seeds.</p>
-          <div class="note"><strong>What this experiment measures</strong><p>This is a numerical simulation of low-bit operands, not a benchmark of a fused integer GEMM. Operands are quantized and reconstructed in FP32, then cast to BF16 for multiplication. The run does not demonstrate packed-memory savings or end-to-end speed improvements.</p></div>
+          <p>Nearest rounding falls further behind as training goes on, which fits a bias that accumulates. Both unbiased methods keep improving, and SSR finishes closest to the baseline, <strong>cutting SR's perplexity gap by about 4×</strong>.</p>
+          <div class="note"><strong>Scope and limitations</strong>
+            <ul>
+              <li><strong>Simulation, not a kernel.</strong> Operands are quantized and reconstructed in FP32, then multiplied in BF16. No memory or speed gains are measured here.</li>
+              <li><strong>One seed, one model.</strong> Multi-seed runs and other optimizers are in progress.</li>
+              <li><strong>Not an isolated ablation.</strong> SSR differs from SR in two ways here, subtraction and dither sharing. The effect of each has not yet been separated.</li>
+              <li><strong>Not the ideal theorem.</strong> The implementation uses finite dither levels, preserves exact zeros, and casts to BF16, so the continuous-dither guarantees above hold only approximately.</li>
+            </ul>
+          </div>
           <details>
             <summary>Experimental setup and implementation details</summary>
             <dl class="setup">
-              <dt>Model / data</dt><dd>24 layers, width 512, MLP width 1536, 8 heads, context 512; tied embedding and output head. WikiText-103 raw, GPT-2 BPE. PPL is per BPE token, not standard word-level WikiText PPL.</dd>
+              <dt>Model / data</dt><dd>24 layers, width 512, MLP width 1536, 8 heads, context 512; tied embedding and output head. WikiText-103 raw, GPT-2 BPE. PPL is per BPE token, not standard word-level WikiText PPL. Configuration follows <a href="https://github.com/karpathy/llama2.c">llama2.c</a>; this is not a released Llama model.</dd>
               <dt>Training</dt><dd>AdamW; learning rate 1e-4, linear warmup for 100 steps, then constant. Betas (0.9, 0.95), epsilon 1e-8. Weight decay 0.1 on matrices, zero on vectors; gradient norm clipping at 1. Batch size 8; 4,096 tokens per step. Quantization begins at the first update.</dd>
               <dt>Quantized operations</dt><dd>Both operands in dX and dW for all 168 hidden linear layers. Symmetric INT4 codes −7 to 7, FP32 absmax/7 scale per 32 reduction entries. Forward, attention QK/PV backward, embeddings, output head, and normalization are not directly quantized. Master weights and AdamW states stay FP32.</dd>
-              <dt>Finite dither</dt><dd>128 midpoint dither levels. SR uses elementwise randomness; SSR shares dither within each block of 32. Exact zeros are preserved. Finite thresholds and the BF16 cast mean this implementation does not exactly satisfy the ideal continuous-dither theorem. Zero preservation also modifies the ideal shared-dither correction structure.</dd>
-              <dt>Interpretation</dt><dd>The comparison changes both subtraction and dither sharing; it is not an isolated ablation of subtraction. The measured variant is the BReD-style block-shared implementation, called SSR · shared32 here. All four runs have identical training-batch hashes.</dd>
+              <dt>Finite dither</dt><dd>128 midpoint dither levels. SR uses elementwise randomness; SSR shares dither within each block of 32. Exact zeros are preserved, which also modifies the ideal shared-dither correction structure.</dd>
+              <dt>Naming</dt><dd>SSR uses the BReD-style block-shared implementation and appears as <code>bred</code> in the logs and downloadable data. All four runs have identical training-batch hashes.</dd>
             </dl>
             <a href="assets/full-validation.json" download>Download full-validation results</a>
           </details>
@@ -125,9 +182,20 @@
         <section id="next">
           <p class="section-label">Research in progress</p>
           <h2>From a rounding rule to a training primitive</h2>
-          <p>The encouraging result is that subtracting a reproducible perturbation can matter beyond optimizer-state storage. The next questions are practical: does the effect hold across seeds and optimizers, and can structured compensation preserve it at a useful systems cost?</p>
-          <p>We are testing Muon under the same backward-quantization setup, and investigating integer compensation and fused kernels. We will update this note as those experiments finish. The goal is a rounding primitive that fits real training systems, with accuracy, memory, and runtime measured together.</p>
+          <p>Subtracting a reproducible perturbation matters beyond optimizer-state storage: it also improves low-bit backpropagation. The next questions are practical. Does the effect hold across seeds and optimizers, and can the structured correction keep it at a useful systems cost?</p>
+          <p>We are testing Muon in the same backward-quantization setup, separating the effects of subtraction and sharing, and building integer compensation and fused kernels. The goal is a rounding primitive that fits real training systems, with accuracy, memory, and runtime measured together. This note will be updated as results come in.</p>
           <div class="closing"><p>Interested in low-bit training or GEMM kernels?<br>We would be glad to compare notes.</p><a href="https://github.com/ZhanHeshen/SSR">Follow the SSR repository</a></div>
+        </section>
+
+        <section id="cite" class="references">
+          <h2>Citation</h2>
+          <pre class="bibtex"><code>@misc{ssr2026,
+  title  = {SSR: Rethinking Rounding for Low-Precision Computation},
+  author = {ZhanHeshen},
+  year   = {2026},
+  note   = {Research note},
+  url    = {https://zhanheshen.github.io/SSR/}
+}</code></pre>
         </section>
 
         <section id="references" class="references">
@@ -135,7 +203,7 @@
           <ol>
             <li id="ref-dither">Classical subtractive dithering: <a href="https://web.stanford.edu/class/ee269/Lecture_dithering.pdf">Dithering and Stochastic Rounding, Stanford EE269</a>; <a href="https://uwspace.uwaterloo.ca/items/3e8336cc-a6ea-43c9-bdbc-7256bfdbcca8">R. A. Wannamaker, The Theory of Dithered Quantization</a>.</li>
             <li><a href="https://arxiv.org/abs/2611.33951">BReD: Block Replay Dithering for Stable Low-Bit EMA Optimizer States</a>. Our earlier work on low-bit optimizer states. <a href="https://github.com/ZhanHeshen/BReD">Code</a>.</li>
-            <li>Model reference: <a href="https://github.com/karpathy/llama2.c">Karpathy’s llama2.c</a>. These experiments use a Llama-like configuration and are not a reproduction of a released Llama model.</li>
+            <li>Model reference: <a href="https://github.com/karpathy/llama2.c">Karpathy’s llama2.c</a>.</li>
           </ol>
         </section>
       </article>
