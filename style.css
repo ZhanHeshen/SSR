@@ -174,3 +174,7 @@ footer > a:last-child { margin-left: auto; }
   footer > a:last-child { width: 100%; margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.wrap-table table{white-space:normal}
+.wrap-table td:first-child{min-width:12em}
+.claims td:not(:first-child),.claims th:not(:first-child){text-align:left}
+@media(max-width:760px){.error-table table,.wrap-table table{white-space:normal;font-size:14px}.error-table th,.error-table td,.wrap-table th,.wrap-table td{padding:10px 8px}.wrap-table td:first-child{min-width:8em}}
