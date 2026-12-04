@@ -14,10 +14,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-  <link rel="stylesheet" href="style.css?v=be05b5662a8f">
+  <link rel="stylesheet" href="style.css?v=ea8f432a56bc">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
-  <script defer src="script.js?v=30ab62d2602b"></script>
+  <script defer src="script.js?v=44988b73556a"></script>
 </head>
 <body>
   <a class="skip" href="#article">Skip to article</a>
@@ -133,30 +133,13 @@
         <h2>3. What sharing does to the error</h2>
         <p>Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
-        <p>The first sum is what Table 1 measures. The second depends on whether the errors of different entries tend to share a sign. Take two entries with unit weights and errors of $\pm\tfrac12$. If the errors are independent, $\E[E^2] = \tfrac12$. If they always share a sign, it doubles to $1$; if they always have opposite signs, it drops to $0$. The single-entry errors are the same in all three cases; only the covariance differs. A block of $L$ entries has $L(L-1)$ such pairs, so correlation can make the error up to $L$ times larger than in the independent case, or cancel it.</p>
-        <p>Figure 3 shows this happening in one block. With shared dither, SR errors all lean the same way and the running sum drifts off; switch to SSR and the signs mix, so the sum stays near zero. Switching the dither to elementwise shows the same effect from the other side.</p>
-              <figure class="block-demo" aria-labelledby="block-title">
-        <div class="demo-controls">
-          <div class="control-group" role="group" aria-label="Dither">
-            <span class="control-label">Dither</span>
-            <button type="button" data-mode="dither" data-value="shared" aria-pressed="true">Shared</button>
-            <button type="button" data-mode="dither" data-value="elem" aria-pressed="false">Elementwise</button>
-          </div>
-          <div class="control-group" role="group" aria-label="Reconstruction">
-            <span class="control-label">Reconstruction</span>
-            <button type="button" data-mode="recon" data-value="sr" aria-pressed="true">SR</button>
-            <button type="button" data-mode="recon" data-value="ssr" aria-pressed="false">SSR</button>
-          </div>
-          <button type="button" id="block-play" class="play" aria-pressed="true">Pause</button>
-          <button type="button" id="block-draw" class="play">New draw</button>
-        </div>
-        <svg id="block-svg" viewBox="0 0 640 292" role="img" aria-labelledby="block-title block-desc">
-          <desc id="block-desc">Sixteen rounding errors from one block, drawn as bars, with their running sum. With shared dither and SR the bars line up in sign and the sum grows; with SSR the signs are mixed and the sum stays near zero.</desc>
-        </svg>
-        <p class="demo-readout" aria-live="polite">Error of the sum over the last <output id="block-count">0</output> draws: RMS <output id="block-rms">—</output> <span class="demo-hint">(all weights +1; smaller is better)</span></p>
-        <figcaption><span class="label" id="block-title">Figure 3.</span> Rounding errors in one block of 16 entries, redrawn every draw. Each bar is one entry's error; the line below is their running sum, which is the error of the dot product. The readout averages the squared sum over draws, so the two reconstructions can be compared directly.</figcaption>
+        <p>The first sum is what Table 1 measures. The second asks whether the errors of different entries tend to share a sign, and it is not a small correction: a block of $L$ entries has $L(L-1)$ pairs, so correlation can inflate the error by a factor of up to $L$, or cancel it.</p>
+        <p>Figure 3 shows where this bites. Sharing one dither shifts every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
+              <figure>
+        <div class="scroll-figure"><img src="assets/sharing.svg" width="640" height="330" alt="Top: for one shared dither draw, the SR errors are shifted by the dither and sum to +4.33, while the SSR errors are centred and sum to -0.79. Bottom: typical error of the sum is 4.62 for shared SR, 1.63 for elementwise SR, and 1.15 for SSR with or without sharing."></div>
+        <figcaption><span class="label">Figure 3.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centred and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>
       </figure>
-        <p>Elementwise dither makes the errors independent, so the cross term vanishes. Sharing one dither across a block makes them correlated, and Theorem 1 gives the covariance exactly. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$.</p>
+        <p>Theorem 1 makes this exact. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$ for the position of entry $i$ between two grid points.</p>
 
         <div class="theorem">
           <p><span class="label">Theorem 1</span> (shared dither)<span class="label">.</span> <em>If all entries of a block share one dither $u \sim \mathcal U(-\tfrac12,\tfrac12)$, the SR and SSR errors are zero-mean, and</em></p>
@@ -168,7 +151,7 @@
         <p>Equation (4) was derived for shared SR in S3R-EC;<a class="cite" href="#ref-s3rec">[4]</a> equation (5) follows from the same calculation. The two differ in sign. The SR covariance $\min(r_i, r_j) - r_ir_j$ is never negative: a large $u$ pushes every entry in the block toward rounding up, a small $u$ toward rounding down, so the errors move together and, with same-sign weights, add up. Formally, $e_i^{\mathrm{SR}} = e_i^{\mathrm{SSR}} + \Delta u$, and the term $\Delta u$ is common to the whole block.</p>
         <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period (Figure 4). For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
         <figure>
-          <img src="assets/covariance.svg" width="640" height="232" alt="Left: the SSR covariance kappa is positive for entries at similar positions, negative about half a cell apart, and averages to zero. Right: the shared-SR covariance is non-negative everywhere and reaches a quarter of a step squared.">
+          <div class="scroll-figure"><img src="assets/covariance.svg" width="640" height="232" alt="Left: the SSR covariance kappa is positive for entries at similar positions, negative about half a cell apart, and averages to zero. Right: the shared-SR covariance is non-negative everywhere and reaches a quarter of a step squared."></div>
           <figcaption><span class="label">Figure 4.</span> The two covariance functions of Theorem 1, on a common scale. SSR's covariance changes sign and averages to zero over a period; shared SR's is never negative, so its cross terms can only add. <a href="analysis/make_covariance_figure.py">Figure script</a></figcaption>
         </figure>
 
@@ -180,26 +163,23 @@
         </div>
 
         <h3>When does SSR beat SR?</h3>
-        <p>Neither method has smaller variance on every input. Subtracting (5) from (4) gives an exact expression for the gap:</p>
-        <div class="theorem">
-          <p><span class="label">Proposition 2.</span> <em>For any positions $r_i$,</em></p>
-          $$\begin{aligned} \Var_{\mathrm{SR}} - \Var_{\mathrm{SSR}} &= \Delta^2\Big(\sum_j b_j\Big) \\ &\quad\times \sum_i b_i\Big(r_i(1 - r_i) - \frac{1}{12}\Big). \end{aligned} \tag{7}$$
-          <p><em>If the $r_i$ are drawn independently from any distribution, independent of $b$, then with $\gamma = \E[r(1-r)] - \tfrac{1}{12}$,</em></p>
-          $$\E\big[\Var_{\mathrm{SR}} - \Var_{\mathrm{SSR}}\big] = \Delta^2\,\gamma\,\Big(\sum_i b_i\Big)^2. \tag{8}$$
-        </div>
-        <p>With same-sign weights, SSR is worse when entries sit near grid points and better when they sit mid-cell; when $\sum_i b_i = 0$ the two coincide. The elementwise case has the same form, with $b_i\sum_j b_j$ replaced by $b_i^2$. Three consequences make "on average" precise:</p>
-        <ul>
-          <li><strong>Sign.</strong> By (8), SSR wins in expectation exactly when $\gamma &gt; 0$, that is, when SR's mean per-entry variance exceeds $\Delta^2/12$.</li>
-          <li><strong>Size.</strong> Let $m = |\sum_i b_i|/\|b\|$ measure how coherent the weights are. For uniform positions ($\gamma = 1/12$), the ratio of expected variances is $1/(1 + m^2)$: about $2\times$ for i.i.d. zero-mean weights ($m \approx 1$), up to $(1 + L)\times$ for same-sign weights.</li>
-          <li><strong>Single inputs.</strong> A central-limit approximation gives $P(\Var_{\mathrm{SSR}} &lt; \Var_{\mathrm{SR}}) \approx \Phi(\sqrt{5/4}\,m)$. SSR loses mainly when $m$ is small, which is also when the two variances are close.</li>
-        </ul>
-        <p>Under absmax/7 INT4 scaling, $\gamma$ is 0.077–0.078 for Gaussian, Laplace, and Student-t (3 dof) blocks, close to its uniform value $1/12 \approx 0.083$. It stays positive (0.03–0.04) for Cauchy blocks and for blocks dominated by a 50× outlier, and turns negative only when most entries sit within a small fraction of a step from a grid point.</p>
-
+        <p>Neither method has smaller variance on every input: near a grid point SR's error is small, and SSR's is not. What holds in general is an expectation. Subtracting (5) from (4), the gap is $\Delta^2(\sum_j b_j)\sum_i b_i\,g(r_i)$ with $g(r) = r(1-r) - \tfrac{1}{12}$, so averaging over positions drawn independently of $b$ gives</p>
+        $$\E\big[\Var_{\mathrm{SR}} - \Var_{\mathrm{SSR}}\big] = \Delta^2\,\gamma\,\Big(\sum_i b_i\Big)^2, \qquad \gamma = \E[r(1-r)] - \tfrac{1}{12}. \tag{7}$$
+        <p>So SSR wins on average whenever $\gamma &gt; 0$, and by more when the weights in a block are coherent. Under absmax/7 INT4 scaling, $\gamma$ is 0.077–0.078 for Gaussian, Laplace, and Student-t (3 dof) blocks, close to its uniform value $1/12 \approx 0.083$; it stays positive (0.03–0.04) even for Cauchy blocks and for blocks dominated by a 50× outlier.</p>
+        <details>
+          <summary>How large is the gain, and how often does SSR lose?</summary>
+          <p>Let $m = |\sum_i b_i|/\|b\|$ measure how coherent the weights are: $m \approx 1$ for i.i.d. zero-mean weights, $m = \sqrt L$ when they all share a sign, $m = 0$ when they cancel.</p>
+          <ul>
+            <li><strong>Size of the gain.</strong> For uniform positions ($\gamma = 1/12$), the ratio of expected variances is $\E\Var_{\mathrm{SSR}}/\E\Var_{\mathrm{SR}} = 1/(1 + m^2)$: about $2\times$ for i.i.d. zero-mean weights, up to $(1 + L)\times$ for same-sign weights, and no gain when $\sum_i b_i = 0$.</li>
+            <li><strong>Single inputs.</strong> $\sum_i b_i\,g(r_i)$ is approximately normal with mean $\sum_i b_i/12$ and variance $\|b\|^2/180$, so $P(\Var_{\mathrm{SSR}} &lt; \Var_{\mathrm{SR}}) \approx \Phi(\sqrt{5/4}\,m)$. SSR loses mainly when $m$ is small, which is also when the two variances are close.</li>
+            <li><strong>When $\gamma &lt; 0$.</strong> This needs most entries of a block to sit within a small fraction of a step from a grid point, where SR's error is small to begin with.</li>
+          </ul>
+        </details>
         <h3>From a dot product to a GEMM</h3>
         <p>With independent dither for the two operands, $\tilde A\tilde B - AB = E_AB + AE_B + E_AE_B$, and the three terms are uncorrelated. Per-block covariances therefore determine the full covariance of the output, including correlations between different outputs.</p>
         <div class="theorem">
-          <p><span class="label">Proposition 3.</span> <em>With one quantized operand and spread positions, the expected covariance of an output row, per block of $B$ with column sums $s = B^\top\one$, is the following, where the SSR case holds with or without sharing:</em></p>
-          $$\E\Cov = \frac{\Delta^2}{12}\times\begin{cases} B^\top B & \text{SSR,}\\ 2\,B^\top B & \text{SR, elementwise,}\\ B^\top B + ss^\top & \text{SR, shared.}\end{cases} \tag{9}$$
+          <p><span class="label">Proposition 2.</span> <em>With one quantized operand and spread positions, the expected covariance of an output row, per block of $B$ with column sums $s = B^\top\one$, is the following, where the SSR case holds with or without sharing:</em></p>
+          $$\E\Cov = \frac{\Delta^2}{12}\times\begin{cases} B^\top B & \text{SSR,}\\ 2\,B^\top B & \text{SR, elementwise,}\\ B^\top B + ss^\top & \text{SR, shared.}\end{cases} \tag{8}$$
         </div>
         <p>Shared SR moves half of its noise into the rank-1 direction $s$, and every output row shares that direction. In the error matrix this is the term $us^\top$, which is exactly the $a(\one^\top B_q)$ term in (3): the structured correction removes precisely the component of shared-SR error that concentrates in one direction. Concentration matters beyond total variance, because the expected loss increase from gradient noise $\Sigma$ scales with $\operatorname{tr}(H\Sigma)$; noise aligned with high-curvature directions costs more.</p>
 
@@ -207,8 +187,8 @@
           <summary>Proofs</summary>
           <p><em>Theorem 1.</em> Write $\operatorname{saw}(t) = t - \operatorname{round}(t)$. The SSR error is $e_i = -\Delta\operatorname{saw}(x_i/\Delta + u)$. For uniform $u$, $\E[\operatorname{saw}(u+\alpha)\operatorname{saw}(u+\beta)]$ depends only on $\alpha - \beta$; it is the autocorrelation of a sawtooth, $\kappa(d) = \sum_{k\ge 1}\cos(2\pi kd)/(2\pi^2k^2) = \tfrac{1}{12} - \tfrac12\{d\}(1-\{d\})$. The SR error is $e_i + \Delta u$, and $\E[\operatorname{saw}(x_i/\Delta + u)\,u] = \kappa(r_i)$, so $\Cov(e_i^{\mathrm{SR}}, e_j^{\mathrm{SR}})/\Delta^2 = \kappa(r_i - r_j) - \kappa(r_i) - \kappa(r_j) + \tfrac{1}{12}$, which simplifies to $\min(r_i, r_j) - r_ir_j$.</p>
           <p><em>Corollary 1.</em> Use $\int_0^1\kappa = 0$, $\kappa(0) = \tfrac{1}{12}$, and $\E[\min(r,r') - rr'] = \tfrac{1}{12}$ for independent uniform $r, r'$.</p>
-          <p><em>Proposition 2.</em> The difference of (4) and (5) is $\tfrac{1}{12} - \kappa(r_i) - \kappa(r_j) = \tfrac12[g(r_i) + g(r_j)]$ with $g(r) = r(1-r) - \tfrac{1}{12}$; summing against $b_ib_j$ gives (7), and (8) follows by linearity. For uniform $r$, $\E g = \tfrac{1}{12}$ and $\Var g = \tfrac{1}{180}$, so $\sum_i b_ig(r_i)$ is approximately normal with mean $\sum_i b_i/12$ and variance $\|b\|^2/180$, which gives the probability.</p>
-          <p><em>Proposition 3.</em> The output-row covariance is $\sum_{\text{blocks}} B_b^\top C_b B_b$ for per-block covariance $C_b$. Under spread positions, $\E C$ is $I/12$ for SSR, $I/6$ for elementwise SR, and $(I + \one\one^\top)/12$ for shared SR. With both operands quantized, independence gives $\Var = b^\top C_Ab + a^\top C_Ba + \sum_{ij}(C_A)_{ij}(C_B)_{ij}$.</p>
+          <p><em>Equation (7).</em> The difference of (4) and (5) is $\tfrac{1}{12} - \kappa(r_i) - \kappa(r_j) = \tfrac12[g(r_i) + g(r_j)]$ with $g(r) = r(1-r) - \tfrac{1}{12}$; summing against $b_ib_j$ gives $\Var_{\mathrm{SR}} - \Var_{\mathrm{SSR}} = \Delta^2(\sum_j b_j)\sum_i b_i\,g(r_i)$, and (7) follows by linearity. For uniform $r$, $\E g = \tfrac{1}{12}$ and $\Var g = \tfrac{1}{180}$, which give the ratio and the probability quoted above.</p>
+          <p><em>Proposition 2.</em> The output-row covariance is $\sum_{\text{blocks}} B_b^\top C_b B_b$ for per-block covariance $C_b$. Under spread positions, $\E C$ is $I/12$ for SSR, $I/6$ for elementwise SR, and $(I + \one\one^\top)/12$ for shared SR. With both operands quantized, independence gives $\Var = b^\top C_Ab + a^\top C_Ba + \sum_{ij}(C_A)_{ij}(C_B)_{ij}$.</p>
           <p>All statements are checked by Monte Carlo in <a href="analysis/shared_dither_theorem.py">analysis/shared_dither_theorem.py</a>.</p>
         </details>
 

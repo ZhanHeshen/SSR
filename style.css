@@ -84,8 +84,7 @@ figcaption, caption { text-align: left; color: var(--muted); font: 13.5px/1.6 va
 figcaption { margin-top: 10px; }
 caption { caption-side: top; margin-bottom: 10px; }
 .label { font-weight: 600; color: var(--ink); }
-.rank-figure svg { display: block; width: 100%; height: auto; }
-.chart-figure img { display: block; width: 100%; height: auto; }
+figure img, .rank-figure svg { display: block; width: 100%; height: auto; }
 .chart-top { display: flex; justify-content: flex-end; margin-bottom: 6px; }
 .chart-tabs { display: flex; gap: 4px; }
 .chart-tabs button { font: 13px var(--sans); padding: 4px 12px; background: none; color: var(--muted); border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
@@ -170,23 +169,7 @@ footer > a:last-child { margin-left: auto; }
   footer > a:last-child { width: 100%; margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-
-/* ---------- Figure 2: block error demo ---------- */
-.block-demo { margin: 2em 0; }
-.demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 14px; font-size: 13px; }
-.control-group { display: flex; align-items: center; gap: 4px; }
-.control-label { color: var(--muted); margin-right: 2px; }
-.demo-controls button { font: 13px var(--sans); padding: 4px 11px; background: none; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
-.demo-controls button[aria-pressed=true] { color: var(--ink); background: var(--pale); border-color: #b8c4bf; font-weight: 500; }
-.demo-controls .play { margin-left: auto; }
-.demo-controls .play + .play { margin-left: 0; }
-#block-svg { display: block; width: 100%; height: auto; font-family: var(--sans); }
-.demo-readout { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
-.demo-readout output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.demo-hint { color: var(--faint); }
+.scroll-figure { overflow-x: auto; }
 @media (max-width: 600px) {
-  #block-svg { font-size: 1.35em; }
-  .demo-controls { gap: 6px 12px; font-size: 12px; }
-  .demo-controls button { padding: 3px 9px; font-size: 12px; }
-  .demo-controls .play { margin-left: 0; }
+  .scroll-figure img { width: 560px; max-width: none; }
 }
