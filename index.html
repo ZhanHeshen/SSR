@@ -14,10 +14,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-  <link rel="stylesheet" href="style.css?v=4706fd1fa525">
+  <link rel="stylesheet" href="style.css?v=be05b5662a8f">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
-  <script defer src="script.js?v=44988b73556a"></script>
+  <script defer src="script.js?v=30ab62d2602b"></script>
 </head>
 <body>
   <a class="skip" href="#article">Skip to article</a>
@@ -134,6 +134,28 @@
         <p>Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
         <p>The first sum is what Table 1 measures. The second depends on whether the errors of different entries tend to share a sign. Take two entries with unit weights and errors of $\pm\tfrac12$. If the errors are independent, $\E[E^2] = \tfrac12$. If they always share a sign, it doubles to $1$; if they always have opposite signs, it drops to $0$. The single-entry errors are the same in all three cases; only the covariance differs. A block of $L$ entries has $L(L-1)$ such pairs, so correlation can make the error up to $L$ times larger than in the independent case, or cancel it.</p>
+        <p>Figure 3 shows this happening in one block. With shared dither, SR errors all lean the same way and the running sum drifts off; switch to SSR and the signs mix, so the sum stays near zero. Switching the dither to elementwise shows the same effect from the other side.</p>
+              <figure class="block-demo" aria-labelledby="block-title">
+        <div class="demo-controls">
+          <div class="control-group" role="group" aria-label="Dither">
+            <span class="control-label">Dither</span>
+            <button type="button" data-mode="dither" data-value="shared" aria-pressed="true">Shared</button>
+            <button type="button" data-mode="dither" data-value="elem" aria-pressed="false">Elementwise</button>
+          </div>
+          <div class="control-group" role="group" aria-label="Reconstruction">
+            <span class="control-label">Reconstruction</span>
+            <button type="button" data-mode="recon" data-value="sr" aria-pressed="true">SR</button>
+            <button type="button" data-mode="recon" data-value="ssr" aria-pressed="false">SSR</button>
+          </div>
+          <button type="button" id="block-play" class="play" aria-pressed="true">Pause</button>
+          <button type="button" id="block-draw" class="play">New draw</button>
+        </div>
+        <svg id="block-svg" viewBox="0 0 640 292" role="img" aria-labelledby="block-title block-desc">
+          <desc id="block-desc">Sixteen rounding errors from one block, drawn as bars, with their running sum. With shared dither and SR the bars line up in sign and the sum grows; with SSR the signs are mixed and the sum stays near zero.</desc>
+        </svg>
+        <p class="demo-readout" aria-live="polite">Error of the sum over the last <output id="block-count">0</output> draws: RMS <output id="block-rms">—</output> <span class="demo-hint">(all weights +1; smaller is better)</span></p>
+        <figcaption><span class="label" id="block-title">Figure 3.</span> Rounding errors in one block of 16 entries, redrawn every draw. Each bar is one entry's error; the line below is their running sum, which is the error of the dot product. The readout averages the squared sum over draws, so the two reconstructions can be compared directly.</figcaption>
+      </figure>
         <p>Elementwise dither makes the errors independent, so the cross term vanishes. Sharing one dither across a block makes them correlated, and Theorem 1 gives the covariance exactly. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$.</p>
 
         <div class="theorem">
@@ -144,7 +166,11 @@
           $$\kappa(d) = \frac{1}{12} - \frac{\{d\}\,(1 - \{d\})}{2}.$$
         </div>
         <p>Equation (4) was derived for shared SR in S3R-EC;<a class="cite" href="#ref-s3rec">[4]</a> equation (5) follows from the same calculation. The two differ in sign. The SR covariance $\min(r_i, r_j) - r_ir_j$ is never negative: a large $u$ pushes every entry in the block toward rounding up, a small $u$ toward rounding down, so the errors move together and, with same-sign weights, add up. Formally, $e_i^{\mathrm{SR}} = e_i^{\mathrm{SSR}} + \Delta u$, and the term $\Delta u$ is common to the whole block.</p>
-        <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period. For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
+        <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period (Figure 4). For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
+        <figure>
+          <img src="assets/covariance.svg" width="640" height="232" alt="Left: the SSR covariance kappa is positive for entries at similar positions, negative about half a cell apart, and averages to zero. Right: the shared-SR covariance is non-negative everywhere and reaches a quarter of a step squared.">
+          <figcaption><span class="label">Figure 4.</span> The two covariance functions of Theorem 1, on a common scale. SSR's covariance changes sign and averages to zero over a period; shared SR's is never negative, so its cross terms can only add. <a href="analysis/make_covariance_figure.py">Figure script</a></figcaption>
+        </figure>
 
         <div class="theorem">
           <p><span class="label">Corollary 1.</span> <em>(a) Spread positions. If the $r_i$ are independent, uniform, and independent of $b$, then</em></p>
@@ -206,7 +232,7 @@
         <figure class="chart-figure">
           <div class="chart-top"><div class="chart-tabs" role="group" aria-label="Chart metric"><button type="button" data-metric="loss" aria-pressed="true">Loss</button><button type="button" data-metric="ppl" aria-pressed="false">PPL</button></div></div>
           <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the high-precision baseline.">
-          <figcaption><span class="label">Figure 3.</span> Validation loss during training on a fixed validation subset; raw evaluations every 100 steps, without smoothing. <a id="chart-fullsize" href="assets/loss.svg" target="_blank" rel="noopener">Full-size figure</a> · <a href="assets/training-metrics.csv" download>Curve data</a></figcaption>
+          <figcaption><span class="label">Figure 5.</span> Validation loss during training on a fixed validation subset; raw evaluations every 100 steps, without smoothing. <a id="chart-fullsize" href="assets/loss.svg" target="_blank" rel="noopener">Full-size figure</a> · <a href="assets/training-metrics.csv" download>Curve data</a></figcaption>
         </figure>
         <div class="table-wrap"><table>
           <caption><span class="label">Table 3.</span> Final full validation on 247,296 GPT-2 BPE tokens, seed 0.</caption>
