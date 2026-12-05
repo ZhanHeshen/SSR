@@ -28,7 +28,7 @@
   <main id="top">
     <header class="hero">
       <h1>SSR: Rounding Noise You Can Take Back</h1>
-      <p class="subtitle">Stochastic rounding shifts a value at random before rounding it. That shift is a number we chose, so we can take it back.</p>
+      <p class="subtitle">Stochastic rounding adds a random offset before rounding. That offset is a number we chose, so we can subtract it back out.</p>
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
@@ -44,21 +44,21 @@
       <p class="toc-aside"><a href="#notation">Notation</a> · <a href="#references">References</a></p>
     </nav>
     <article id="article">
-      <p class="opening">Training in INT4 means every gradient gets snapped onto a grid of 15 values. The format is the easy decision. How you snap to the grid is not, and it is worth far more than it sounds: in the run below, the same model trained with three different rounding rules ends up <strong>16.6%</strong>, <strong>2.4%</strong>, or <strong>0.6%</strong> away from the high-precision baseline.</p>
+      <p class="opening">Training in INT4 means every gradient has to be rounded onto a grid of 15 values. The format is the easy decision. How you round onto that grid is not, and it is worth far more than it sounds: in the run below, the same model trained with three different rounding rules ends up <strong>16.6%</strong>, <strong>2.4%</strong>, or <strong>0.6%</strong> away from the high-precision baseline.</p>
       <p>All three rules below are given the same value and the same 4-bit grid. They differ only in what they do with it.</p>
 
       <figure>
-        <div class="fit-figure"><img src="assets/opening.svg" width="646" height="452" alt="A value x = 0.35 lies between grid points 0 and 1. Nearest rounding snaps it to 0. Stochastic rounding first adds the dither 0.40 to reach 0.75, snaps that to 1, and reads back 1. Subtractive stochastic rounding does the same, then subtracts the same dither again and reads back 0.60."></div>
-        <figcaption><span class="label">Figure 1.</span> Following one value through each rule. <strong>Nearest</strong> gives the same answer every time, so its error never averages away and accumulates over training steps. <strong>Stochastic rounding</strong> shifts the value first, which makes the result right on average — but it still has to land on a grid point, so a single answer can be far off. <strong>SSR</strong> keeps the same shift and the same grid point, then undoes the shift on the way out.</figcaption>
+        <div class="fit-figure"><img src="assets/opening.svg" width="646" height="452" alt="A value x = 0.35 lies between grid points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds the dither 0.40 to reach 0.75, rounds that to 1, and reconstructs 1. Subtractive stochastic rounding does the same, then subtracts the same dither again and reconstructs 0.60."></div>
+        <figcaption><span class="label">Figure 1.</span> Following one value through each rule. <strong>Nearest</strong> gives the same answer every time, so its error never averages away and accumulates over training steps. <strong>Stochastic rounding</strong> adds the dither first, which makes the result right on average — but it still has to land on a grid point, so a single answer can be far off. <strong>SSR</strong> produces the same grid point from the same dither, then subtracts the dither on the way out.</figcaption>
       </figure>
 
-      <p>The shift $u$ is the whole trick. It is what makes stochastic rounding unbiased, it is also what pushes the answer onto a far-away grid point, and it is a number we generated ourselves — so we can subtract it back out at the end. The rest of this note is about making that work inside a matrix multiply, where a block of values shares one $u$ and the subtraction has to happen without giving up the low-bit product.</p>
+      <p>The dither $u$ is the whole trick. It is what makes stochastic rounding unbiased, it is also what pushes the answer onto a far-away grid point, and it is a number we generated ourselves — so we can subtract it back out at the end. The rest of this note is about making that work inside a matrix multiply, where a block of values shares one $u$ and the subtraction has to happen without giving up the low-bit product.</p>
 
       <section class="summary" aria-label="Summary">
         <ul>
           <li><strong><a href="#method">Subtract the noise after rounding.</a></strong> The integer code is unchanged; only the read-back differs. SSR stays unbiased like stochastic rounding, with half of its average error.</li>
           <li><strong><a href="#gemm">The subtraction becomes a low-rank correction.</a></strong> When a block shares one dither, taking it back costs row sums, column sums, and two outer products — about 1/16 of the main product's multiply-adds.</li>
-          <li><strong><a href="#analysis">Sharing is what makes stochastic rounding expensive, not SSR.</a></strong> A shared shift leaves a common offset in every SR error, so they add up; SSR removes exactly that offset.</li>
+          <li><strong><a href="#analysis">Sharing is what makes stochastic rounding expensive, not SSR.</a></strong> A shared dither leaves a common offset in every SR error, so they add up; SSR removes exactly that offset.</li>
           <li><strong><a href="#results">INT4 backward training lands within 0.6% of the baseline.</a></strong> In a 107M-parameter model over 30k steps, against +2.4% for stochastic rounding and +16.6% for nearest.</li>
         </ul>
         <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
@@ -168,7 +168,7 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <p><strong>The error of a dot product depends on more than the error of each entry.</strong> Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
         <p>The first sum is what Table 1 measures. The second asks whether the errors of different entries tend to share a sign, and it is not a small correction: a block of $L$ entries has $L(L-1)$ pairs, so correlation can inflate the error by a factor of up to $L$, or cancel it.</p>
-        <p>Figure 4 shows where this bites. Sharing one dither shifts every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
+        <p>Figure 4 shows where this bites. Sharing one dither moves every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
               <figure>
         <div class="scroll-figure"><img src="assets/sharing.svg" width="640" height="330" alt="Top: for one shared dither draw, the SR errors are shifted by the dither and sum to +4.33, while the SSR errors are centred and sum to -0.79. Bottom: typical error of the sum is 4.62 for shared SR, 1.63 for elementwise SR, and 1.15 for SSR with or without sharing."></div>
         <figcaption><span class="label">Figure 4.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centred and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>

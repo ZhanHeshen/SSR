@@ -38,13 +38,14 @@ def shift(x1, x2, y, colour, label, depth=48):
              f'stroke-dasharray="4 3" marker-end="url(#h{colour[1:]})"/>')
     text((sx(x1) + sx(x2)) / 2, y + depth + 10, label, 10.5, colour, 'middle')
 
-text(L - 16, 40, 'The draw', 12, INK, 'end', 600)
-text(L - 8, 40, f'x = {X} sits between the grid points 0 and 1. This time the dither comes out as u = +{U}.', 11.5, MUTED)
+text(L - 16, 36, 'The draw', 12, INK, 'end', 600)
+text(L - 8, 36, f'x = {X} sits between the grid points 0 and 1.', 11.5, MUTED)
+text(L - 8, 54, f'The dither u — the random offset added before rounding — is +{U} this time.', 11.5, MUTED)
 
 rows = [
-    ('Nearest', GREY, 'closest grid point', False, 0.0, 'same answer every time'),
-    ('Stochastic (SR)', WARM, 'shift, then snap', True, float(CODE), 'unbiased, but far off'),
-    ('Subtractive (SSR)', TEAL, 'shift, snap, shift back', 'both', BACK, 'unbiased, and close'),
+    ('Nearest', GREY, 'no dither', False, 0.0, 'same answer every time'),
+    ('Stochastic (SR)', WARM, 'dither, then round', True, float(CODE), 'unbiased, but far off'),
+    ('Subtractive (SSR)', TEAL, 'dither, round, subtract', 'both', BACK, 'unbiased, and close'),
 ]
 for i, (name, colour, note, mode, read, tag) in enumerate(rows):
     y = TOP + i * ROW
@@ -61,9 +62,9 @@ for i, (name, colour, note, mode, read, tag) in enumerate(rows):
         shift(X, SHIFT, y, WARM, f'+ u = +{U}')
         o.append(f'<rect x="{sx(SHIFT) - 4:.1f}" y="{y - 4}" width="8" height="8" fill="{WARM}"/>')
         text(sx(SHIFT), y - 14, f'{SHIFT}', 10.5, WARM, 'middle')
-        arc(SHIFT, CODE, y, colour if mode != 'both' else WARM, 'snap')
+        arc(SHIFT, CODE, y, colour if mode != 'both' else WARM, 'round')
     else:
-        arc(X, 0, y, colour, 'snap', 34)
+        arc(X, 0, y, colour, 'round', 34)
     if mode == 'both':
         o.append(f'<circle cx="{sx(CODE):.1f}" cy="{y}" r="4" fill="white" stroke="{WARM}" stroke-width="1.5"/>')
         shift(CODE, BACK, y, TEAL, f'− u = −{U}', 68)
@@ -71,7 +72,7 @@ for i, (name, colour, note, mode, read, tag) in enumerate(rows):
     else:
         o.append(f'<circle cx="{sx(read):.1f}" cy="{y}" r="5.5" fill="{colour}"/>')
 
-    text(R + 22, y - 5, f'reads back {read:.2f}', 12, colour, 'start', 600)
+    text(R + 22, y - 5, f'reconstructs {read:.2f}', 12, colour, 'start', 600)
     text(R + 22, y + 11, tag, 10.5, MUTED)
 
 y = TOP + 2 * ROW + 96
@@ -81,8 +82,8 @@ text(L - 8, y + 16, 'its error never changes sign, while SR and SSR average thei
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
        'font-family="Inter, -apple-system, sans-serif" role="img" aria-label="A value x = 0.35 lies between grid '
-       'points 0 and 1. Nearest rounding snaps it to 0. Stochastic rounding first adds the dither 0.40 to reach '
-       '0.75, snaps that to 1, and reads back 1. Subtractive stochastic rounding does the same, then subtracts '
-       'the same dither again and reads back 0.60.">\n' + '\n'.join(o) + '\n</svg>\n')
+       'points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds the dither 0.40 to reach '
+       '0.75, rounds that to 1, and reconstructs 1. Subtractive stochastic rounding does the same, then subtracts '
+       'the same dither again and reconstructs 0.60.">\n' + '\n'.join(o) + '\n</svg>\n')
 open('assets/opening.svg', 'w').write(svg)
 print('wrote assets/opening.svg')
