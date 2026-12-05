@@ -32,6 +32,17 @@
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
+    <nav class="toc" aria-label="Contents">
+      <p>Contents</p>
+      <ol>
+        <li><a href="#method">Subtractive stochastic rounding</a></li>
+        <li><a href="#gemm">The subtraction fits inside the GEMM</a></li>
+        <li><a href="#analysis">Sharing hurts SR, not SSR</a></li>
+        <li><a href="#results">The difference survives training</a></li>
+        <li><a href="#next">Discussion</a></li>
+      </ol>
+      <p class="toc-aside"><a href="#notation">Notation</a> · <a href="#references">References</a></p>
+    </nav>
     <article id="article">
       <p class="opening">Training in INT4 means every gradient gets snapped onto a grid of 15 values. The format is the easy decision. How you snap to the grid is not, and it is worth far more than it sounds: in the run below, the same model trained with three different rounding rules ends up <strong>16.6%</strong>, <strong>2.4%</strong>, or <strong>0.6%</strong> away from the high-precision baseline.</p>
       <p>The three rules differ in where they put the error.</p>
