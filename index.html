@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-  <link rel="stylesheet" href="style.css?v=382691a650d5">
+  <link rel="stylesheet" href="style.css?v=e18ff3fafb56">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
   <script defer src="script.js?v=62538973f975"></script>
@@ -29,15 +29,26 @@
     <header class="hero">
       <h1>SSR: Rethinking Rounding for Low-Precision Computation</h1>
       <p class="subtitle">From subtractive dithering to low-precision GEMM.</p>
-      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span></div>
+      <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
+    <nav class="toc" aria-label="Contents">
+      <p>Contents</p>
+      <ol>
+        <li><a href="#method">Subtractive stochastic rounding</a></li>
+        <li><a href="#gemm">SSR inside a matrix multiply</a></li>
+        <li><a href="#analysis">Sharing hurts SR, not SSR</a></li>
+        <li><a href="#results">The difference survives training</a></li>
+        <li><a href="#next">Discussion</a></li>
+      </ol>
+      <p class="toc-aside"><a href="#notation">Notation</a> · <a href="#references">References</a></p>
+    </nav>
     <article id="article">
       <section class="summary" aria-label="Summary">
         <ul>
-          <li><strong>Subtract the noise after rounding.</strong> SSR removes the dither it added. It stays unbiased like stochastic rounding, with half of its average error.</li>
-          <li><strong>A structured correction for GEMM.</strong> Sharing dither within blocks turns the subtraction into low-rank updates, and subtraction removes the block-wide error that sharing would otherwise leave behind.</li>
-          <li><strong>Close to high precision in training.</strong> With INT4 backward GEMMs in a 107M model, SSR finishes within 0.6% of the baseline perplexity.</li>
+          <li><strong><a href="#method">Subtract the noise after rounding.</a></strong> SSR removes the dither it added. It stays unbiased like stochastic rounding, with half of its average error.</li>
+          <li><strong><a href="#gemm">A structured correction for GEMM.</a></strong> Sharing dither within blocks turns the subtraction into low-rank updates, and <a href="#analysis">subtraction removes the block-wide error</a> that sharing would otherwise leave behind.</li>
+          <li><strong><a href="#results">Close to high precision in training.</a></strong> With INT4 backward GEMMs in a 107M model, SSR finishes within 0.6% of the baseline perplexity.</li>
         </ul>
         <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
           <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
@@ -45,6 +56,7 @@
           <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
           <p>Validation perplexity gap to the high-precision baseline; INT4 backward GEMMs, 30k steps (<a href="#results">Section 4</a>).</p>
         </div>
+        <p class="reading-path"><strong>How to read this.</strong> For the idea and the result, read Figure 1, Figure 3, and Section 4. Section 3 is the analysis of why sharing a dither is safe for SSR but not for SR; its proofs and finer statistics are folded away. Scripts for every figure and number are in the <a href="https://github.com/ZhanHeshen/SSR">repository</a>.</p>
       </section>
 
       <figure class="rounding-demo" aria-labelledby="demo-title">
@@ -69,10 +81,19 @@
 
       <section id="method">
         <h2>1. Subtractive stochastic rounding</h2>
-        <p>Consider a uniform grid with step $\Delta$, and write $x/\Delta = k + r$ with integer $k$ and $r \in [0,1)$. Nearest rounding is deterministic. Stochastic rounding (SR) rounds up with probability $r$, which preserves the mean. Equivalently, SR is nearest rounding after adding a dither $u \sim \mathcal U(-\tfrac12, \tfrac12)$. The integer code is the same for both methods; they differ only in how the value is reconstructed:</p>
+        <p><strong>SR and SSR produce the same integer code and differ only in how it is read back.</strong> Consider a uniform grid with step $\Delta$, and write $x/\Delta = k + r$ with integer $k$ and $r \in [0,1)$. Nearest rounding is deterministic. Stochastic rounding (SR) rounds up with probability $r$, which preserves the mean. Equivalently, SR is nearest rounding after adding a dither $u \sim \mathcal U(-\tfrac12, \tfrac12)$. The integer code is the same for both methods; they differ only in how the value is reconstructed:</p>
         $$\begin{gathered} q = \operatorname{round}\!\Big(\frac{x}{\Delta} + u\Big), \\ \tilde x_{\mathrm{SR}} = \Delta q, \qquad \tilde x_{\mathrm{SSR}} = \Delta\,(q - u). \end{gathered} \tag{1}$$
         <p>We call the second reconstruction <strong>subtractive stochastic rounding</strong> (SSR). The scalar mechanism is classical subtractive dithering,<a class="cite" href="#ref-dither">[1]</a> which has also been used with a shared seed to compress federated-learning updates.<a class="cite" href="#ref-uveqfed">[5]</a> Our contribution is making it work inside low-bit GEMMs and training.</p>
-        <p>With uniform dither, the SSR error is uniform on an interval of width $\Delta$ and independent of the input, with mean zero and variance $\Delta^2/12$. Table 1 compares it with the alternatives.</p>
+        <p>In code, the two reconstructions differ by one term. This is the quantizer used in all experiments below, with a block scale and a finite dither grid:</p>
+        <pre><code><span class="c"># x: one block of 32 values. The integer code q is identical for SR and SSR.</span>
+scale = x.abs().max() / 7                      <span class="c"># INT4 absmax scale, per block</span>
+u     = (rand(seed, counter) * 128).floor()    <span class="c"># replayable dither, 128 levels</span>
+u     = (u + 0.5) / 128 - 0.5                  <span class="c"># shifted to (-1/2, 1/2)</span>
+q     = (x / scale + u).round().clamp(-7, 7)   <span class="c"># the stored 4-bit code</span>
+
+x_sr  = scale * q                              <span class="c"># stochastic rounding</span>
+x_ssr = scale * (q - u)                        <span class="c"># subtractive: give the dither back</span></code></pre>
+        <p>Because <code>u</code> comes from a seed and a counter, it costs nothing to store and can be regenerated wherever the value is read back. With uniform dither, the SSR error is uniform on an interval of width $\Delta$ and independent of the input, with mean zero and variance $\Delta^2/12$. Table 1 compares it with the alternatives.</p>
         <div class="table-wrap"><table>
           <caption><span class="label">Table 1.</span> Scalar rounding error on a uniform grid. The last column averages over uniformly distributed $r$.</caption>
           <thead><tr><th>Rounding</th><th>Mean error</th><th>MSE given $x$</th><th>MSE averaged over $r$</th></tr></thead>
@@ -86,8 +107,8 @@
       </section>
 
       <section id="gemm">
-        <h2>2. SSR inside a matrix multiply</h2>
-        <p>Subtracting the dither element by element would turn the operands back into high-precision values and give up the low-bit GEMM. Instead, we expand the product. Let $A_q$ and $B_q$ be the quantized operands with scales applied, before dither subtraction, and let $D_A$ and $D_B$ be their dither in the same units, so that $\tilde A = A_q - D_A$ and $\tilde B = B_q - D_B$. Then</p>
+        <h2>2. The subtraction fits inside the matrix multiply</h2>
+        <p><strong>Expanding the product keeps the main GEMM low-bit.</strong> Subtracting the dither element by element would turn the operands back into high-precision values and give up that GEMM. Instead, we expand the product. Let $A_q$ and $B_q$ be the quantized operands with scales applied, before dither subtraction, and let $D_A$ and $D_B$ be their dither in the same units, so that $\tilde A = A_q - D_A$ and $\tilde B = B_q - D_B$. Then</p>
         $$\tilde A\tilde B = A_qB_q - D_AB_q - A_qD_B + D_AD_B. \tag{2}$$
         <p>The first term is an ordinary low-bit GEMM; the other three compensate for the dither. The identity is exact: it removes precisely the dither we added. With independent dither for the two operands, $\tilde A\tilde B$ is an unbiased estimate of $AB$. As written, however, the correction terms are dense and cost as much as the main product.</p>
         <p><strong>Sharing makes the correction cheap.</strong> Split the reduction dimension $K$ into blocks of length $L$ ($L = 32$ in our experiments). If, within a block, each row of $A$ shares one dither value and each column of $B$ shares one, then $D_A = a\one^\top$ and $D_B = \one b^\top$, and the correction reduces to row sums, column sums, and outer products (Figure 2):</p>
@@ -126,12 +147,16 @@
           <figcaption><span class="label">Figure 2.</span> Per block, the shared-dither correction in (3) is a low-bit GEMM plus outer products built from dither values and row or column sums.</figcaption>
         </figure>
         <p>Within each block, the three correction terms combine into a rank-2 update, $-a(\one^\top B_q - L\,b^\top) - (A_q\one)\,b^\top$. Summed over the $K/L$ blocks, the correction is a matrix product with inner dimension $2K/L$; for $L = 32$, that is $1/16$ of the main product's multiply-adds. Smaller blocks track scales more closely but cost more correction work, which is the central tradeoff of the system design.</p>
+        <p>The correction needs only reductions of the codes and the replayed dither:</p>
+        <pre><code><span class="c"># One block along K. a, b: the shared dither of A's rows and B's columns.</span>
+main = Aq @ Bq                                 <span class="c"># the low-bit GEMM, unchanged</span>
+out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <p>Because the dither is replayed from a seed and deterministic counters, it is known before the product is formed and never has to be stored. In principle, this lets SSR work in two settings, which we have not yet implemented. Inside a GEMM, the correction needs only row and column sums of the codes plus the replayed dither, so it could be computed alongside the main product. For low-bit storage, a tensor could be kept as codes plus a seed, with the dither subtracted at dequantization.</p>
       </section>
 
       <section id="analysis">
-        <h2>3. What sharing does to the error</h2>
-        <p>Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
+        <h2>3. Sharing hurts SR, not SSR</h2>
+        <p><strong>The error of a dot product depends on more than the error of each entry.</strong> Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
         <p>The first sum is what Table 1 measures. The second asks whether the errors of different entries tend to share a sign, and it is not a small correction: a block of $L$ entries has $L(L-1)$ pairs, so correlation can inflate the error by a factor of up to $L$, or cancel it.</p>
         <p>Figure 3 shows where this bites. Sharing one dither shifts every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
@@ -175,8 +200,8 @@
             <li><strong>When $\gamma &lt; 0$.</strong> This needs most entries of a block to sit within a small fraction of a step from a grid point, where SR's error is small to begin with.</li>
           </ul>
         </details>
-        <h3>From a dot product to a GEMM</h3>
-        <p>With independent dither for the two operands, $\tilde A\tilde B - AB = E_AB + AE_B + E_AE_B$, and the three terms are uncorrelated. Per-block covariances therefore determine the full covariance of the output, including correlations between different outputs.</p>
+        <h3>In a GEMM, shared SR concentrates its noise in one direction</h3>
+        <p><strong>The same covariances determine the error of a whole matrix product.</strong> With independent dither for the two operands, $\tilde A\tilde B - AB = E_AB + AE_B + E_AE_B$, and the three terms are uncorrelated. Per-block covariances therefore determine the full covariance of the output, including correlations between different outputs.</p>
         <div class="theorem">
           <p><span class="label">Proposition 2.</span> <em>With one quantized operand and spread positions, the expected covariance of an output row, per block of $B$ with column sums $s = B^\top\one$, is the following, where the SSR case holds with or without sharing:</em></p>
           $$\E\Cov = \frac{\Delta^2}{12}\times\begin{cases} B^\top B & \text{SSR,}\\ 2\,B^\top B & \text{SR, elementwise,}\\ B^\top B + ss^\top & \text{SR, shared.}\end{cases} \tag{8}$$
@@ -192,8 +217,8 @@
           <p>All statements are checked by Monte Carlo in <a href="analysis/shared_dither_theorem.py">analysis/shared_dither_theorem.py</a>.</p>
         </details>
 
-        <h3>Empirical check</h3>
-        <p>We simulate length-512 dot products with the quantizer used in training (INT4, absmax/7 scale per 32 entries, 128 dither levels), varying subtraction and sharing independently (Table 2).</p>
+        <h3>The realistic quantizer agrees</h3>
+        <p><strong>The idealized analysis survives finite dither, absmax scaling, and clamping.</strong> We simulate length-512 dot products with the quantizer used in training (INT4, absmax/7 scale per 32 entries, 128 dither levels), varying subtraction and sharing independently (Table 2).</p>
         <div class="table-wrap"><table>
           <caption><span class="label">Table 2.</span> Dot-product MSE relative to elementwise SR. Range over 3 simulation seeds, 20,000 dot products each; synthetic data. "Spread" is the per-entry noise around a shared per-block value.</caption>
           <thead><tr><th>Data</th><th>SR, shared</th><th>SSR, elementwise</th><th>SSR, shared</th></tr></thead>
@@ -207,8 +232,8 @@
       </section>
 
       <section id="results">
-        <h2>4. Does the difference survive training?</h2>
-        <p>We train a 24-layer Llama-style language model (107.5M parameters) for 30k steps and quantize both operands of every backward GEMM in its hidden linear layers to INT4, with one scale per 32 values. We compare nearest rounding, elementwise SR, and block-shared SSR against a high-precision baseline. All runs share initialization, data order, and optimizer settings.</p>
+        <h2>4. The difference survives training</h2>
+        <p><strong>The ordering predicted by Section 3 shows up in a full training run.</strong> We train a 24-layer Llama-style language model (107.5M parameters) for 30k steps and quantize both operands of every backward GEMM in its hidden linear layers to INT4, with one scale per 32 values. We compare nearest rounding, elementwise SR, and block-shared SSR against a high-precision baseline. All runs share initialization, data order, and optimizer settings.</p>
         <figure class="chart-figure">
           <div class="chart-top"><div class="chart-tabs" role="group" aria-label="Chart metric"><button type="button" data-metric="loss" aria-pressed="true">Loss</button><button type="button" data-metric="ppl" aria-pressed="false">PPL</button></div></div>
           <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the high-precision baseline.">
@@ -247,6 +272,24 @@
       </section>
 
 
+      <section id="notation" class="backmatter">
+        <h2>Notation</h2>
+        <div class="table-wrap"><table>
+          <tbody>
+            <tr><td>$\Delta$</td><td>quantization step of a block; here $\Delta = \text{absmax}/7$ for INT4</td></tr>
+            <tr><td>$u$</td><td>dither, uniform on $(-\tfrac12, \tfrac12)$, replayed from a seed</td></tr>
+            <tr><td>$q$, $e_i$</td><td>the integer code; the reconstruction error of entry $i$</td></tr>
+            <tr><td>$r_i$</td><td>position of entry $i$ between two grid points, $\operatorname{frac}(x_i/\Delta)$</td></tr>
+            <tr><td>$L$, $K$</td><td>block length along the reduction dimension ($L = 32$); the full reduction dimension</td></tr>
+            <tr><td>$b$, $\sum_i b_i$</td><td>the fixed weights of a dot product; their sum, which drives the cost of sharing</td></tr>
+            <tr><td>$\kappa(d)$</td><td>covariance of two SSR errors at position difference $d$; averages to zero</td></tr>
+            <tr><td>$\gamma$</td><td>$\E[r(1-r)] - \tfrac1{12}$; positive when SSR wins on average</td></tr>
+            <tr><td>$m$</td><td>$|\sum_i b_i|/\|b\|$, how coherent the weights in a block are</td></tr>
+            <tr><td>$A_q$, $D_A$, $a$</td><td>quantized operand with scales applied; its dither; the shared dither of its rows</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
       <section id="references" class="backmatter">
         <h2>References</h2>
         <ol>
@@ -256,6 +299,13 @@
           <li id="ref-s3rec">Z. Wang et al. <a href="https://arxiv.org/abs/2610.36587">Efficient Quantization Training with Stochastic Rounding via Structured Subspace Randomness</a> (S3R-EC). arXiv:2610.36587, 2026.</li>
           <li id="ref-uveqfed">N. Shlezinger et al. <a href="https://arxiv.org/abs/2006.03262">UVeQFed: Universal Vector Quantization for Federated Learning</a>. IEEE Transactions on Signal Processing, 2021.</li>
         </ol>
+      </section>
+
+      <section id="updates" class="backmatter">
+        <h2>Updates</h2>
+        <ul class="updates">
+          <li><span class="when">December 2026</span> First version: scalar rule, GEMM correction, shared-dither analysis, and one INT4 backward training run.</li>
+        </ul>
       </section>
     </article>
   </main>
