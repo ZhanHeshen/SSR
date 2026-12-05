@@ -1,8 +1,8 @@
-# SSR: Rethinking Rounding for Low-Precision Computation
+# SSR: Rounding Noise You Can Take Back
 
-*From subtractive dithering to low-precision GEMM.*
+*Stochastic rounding adds noise to stay unbiased. When that noise is replayable, you can subtract it again — and inside a matrix multiply, the subtraction is a cheap low-rank correction.*
 
-A research-progress blog on subtractive rounding, structured GEMM compensation, and preliminary low-bit training results.
+A research note on subtractive rounding, structured GEMM compensation, and preliminary low-bit training results.
 
 **[Read the blog](https://zhanheshen.github.io/SSR/)**
 
@@ -25,6 +25,7 @@ In **Settings → Pages**, select **Deploy from a branch**, then **main / (root)
 ## Files
 
 - `index.html`: article and formulas.
+- `analysis/`: scripts that generate the figures and check the analysis numerically.
 - `style.css`, `script.js`: responsive styling and loss/PPL chart toggle.
 - `assets/`: vector figures and the validation metrics behind them.
 
