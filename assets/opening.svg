@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 646 452" font-family="Inter, -apple-system, sans-serif" role="img" aria-label="A value x = 0.35 lies between grid points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds the dither 0.40 to reach 0.75, rounds that to 1, and reconstructs 1. Subtractive stochastic rounding does the same, then subtracts the same dither again and reconstructs 0.60.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 646 452" font-family="Inter, -apple-system, sans-serif" role="img" aria-label="A value x = 0.35 lies between grid points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds a dither of value 0.40 to reach 0.75, rounds that to 1, and reconstructs 1. Subtractive stochastic rounding does the same, then subtracts the same dither again and reconstructs 0.60.">
 <marker id="h8a9490" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#8a9490"/></marker>
 <marker id="hb4603a" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b4603a"/></marker>
 <marker id="h236b60" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#236b60"/></marker>
 <text x="174.0" y="36.0" font-size="12" fill="#252525" text-anchor="end" font-weight="600">The draw</text>
 <text x="182.0" y="36.0" font-size="11.5" fill="#686e6b" text-anchor="start">x = 0.35 sits between the grid points 0 and 1.</text>
-<text x="182.0" y="54.0" font-size="11.5" fill="#686e6b" text-anchor="start">The dither u — the random value added before rounding — is +0.4 this time.</text>
+<text x="182.0" y="54.0" font-size="11.5" fill="#686e6b" text-anchor="start">SR and SSR add a random dither before rounding; its value here is u = +0.4.</text>
 <line x1="190" y1="96" x2="492" y2="96" stroke="#dfe5e2" stroke-width="1.5"/>
 <line x1="190.0" y1="90" x2="190.0" y2="102" stroke="#8e9893"/>
 <text x="190.0" y="116.0" font-size="10" fill="#8e9893" text-anchor="middle">0</text>

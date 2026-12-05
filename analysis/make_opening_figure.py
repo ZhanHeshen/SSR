@@ -40,7 +40,7 @@ def shift(x1, x2, y, colour, label, depth=48):
 
 text(L - 16, 36, 'The draw', 12, INK, 'end', 600)
 text(L - 8, 36, f'x = {X} sits between the grid points 0 and 1.', 11.5, MUTED)
-text(L - 8, 54, f'The dither u — the random value added before rounding — is +{U} this time.', 11.5, MUTED)
+text(L - 8, 54, f'SR and SSR add a random dither before rounding; its value here is u = +{U}.', 11.5, MUTED)
 
 rows = [
     ('Nearest', GREY, 'no dither', False, 0.0, 'same answer every time'),
@@ -82,7 +82,7 @@ text(L - 8, y + 16, 'its error never changes sign, while SR and SSR average thei
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
        'font-family="Inter, -apple-system, sans-serif" role="img" aria-label="A value x = 0.35 lies between grid '
-       'points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds the dither 0.40 to reach '
+       'points 0 and 1. Nearest rounding takes it to 0. Stochastic rounding first adds a dither of value 0.40 to reach '
        '0.75, rounds that to 1, and reconstructs 1. Subtractive stochastic rounding does the same, then subtracts '
        'the same dither again and reconstructs 0.60.">\n' + '\n'.join(o) + '\n</svg>\n')
 open('assets/opening.svg', 'w').write(svg)
