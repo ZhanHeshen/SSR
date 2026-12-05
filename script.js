@@ -5,7 +5,7 @@ if (window.renderMathInElement) {
       { left: '$$', right: '$$', display: true },
       { left: '$', right: '$', display: false },
     ],
-    ignoredClasses: ['rounding-demo', 'bibtex'],
+    ignoredClasses: ['rounding-demo'],
     throwOnError: false,
     macros: {
       '\\Cov': '\\operatorname{Cov}',
