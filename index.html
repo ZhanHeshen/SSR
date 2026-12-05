@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SSR: Subtractive Stochastic Rounding. Unbiased like stochastic rounding, with the average error of nearest rounding, and a cheap structured correction for low-bit GEMM.">
+  <meta name="description" content="Stochastic rounding adds noise to stay unbiased. SSR subtracts that noise back out, and inside a matrix multiply the subtraction is a cheap low-rank correction. INT4 backward training within 0.6% of the high-precision baseline.">
   <meta name="theme-color" content="#ffffff">
-  <meta property="og:title" content="SSR: Rethinking Rounding for Low-Precision Computation">
-  <meta property="og:description" content="Subtract the dither you added. Unbiased like stochastic rounding, with the average error of nearest rounding. INT4 backward training within 0.6% of the high-precision baseline's perplexity.">
+  <meta property="og:title" content="SSR: Rounding Noise You Can Take Back">
+  <meta property="og:description" content="Stochastic rounding adds noise to stay unbiased. When that noise is replayable, you can subtract it again — and inside a matrix multiply, the subtraction is a cheap low-rank correction.">
   <meta property="og:url" content="https://zhanheshen.github.io/SSR/">
   <meta property="og:type" content="article">
-  <title>SSR: Rethinking Rounding for Low-Precision Computation</title>
+  <title>SSR: Rounding Noise You Can Take Back</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
@@ -27,28 +27,28 @@
   </header>
   <main id="top">
     <header class="hero">
-      <h1>SSR: Rethinking Rounding for Low-Precision Computation</h1>
-      <p class="subtitle">From subtractive dithering to low-precision GEMM.</p>
+      <h1>SSR: Rounding Noise You Can Take Back</h1>
+      <p class="subtitle">Stochastic rounding adds noise to stay unbiased. When that noise is replayable, you can subtract it again — and inside a matrix multiply, the subtraction is a cheap low-rank correction.</p>
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
-    <nav class="toc" aria-label="Contents">
-      <p>Contents</p>
-      <ol>
-        <li><a href="#method">Subtractive stochastic rounding</a></li>
-        <li><a href="#gemm">SSR inside a matrix multiply</a></li>
-        <li><a href="#analysis">Sharing hurts SR, not SSR</a></li>
-        <li><a href="#results">The difference survives training</a></li>
-        <li><a href="#next">Discussion</a></li>
-      </ol>
-      <p class="toc-aside"><a href="#notation">Notation</a> · <a href="#references">References</a></p>
-    </nav>
     <article id="article">
+      <p class="opening">Training in INT4 means every gradient gets snapped onto a grid of 15 values. The format is the easy decision. How you snap to the grid is not, and it is worth far more than it sounds: in the run below, the same model trained with three different rounding rules ends up <strong>16.6%</strong>, <strong>2.4%</strong>, or <strong>0.6%</strong> away from the high-precision baseline.</p>
+      <p>The three rules differ in where they put the error.</p>
+
+      <figure>
+        <div class="scroll-figure"><img src="assets/opening.svg" width="660" height="276" alt="Nearest rounding always makes the same error of 0.3 of a step. Stochastic rounding is right on average but lands 0.7 of a step away 30 percent of the time, for a typical error of 0.46 steps. Subtractive stochastic rounding is right on average and its error is spread evenly over half a step either way, for a typical error of 0.29 steps."></div>
+        <figcaption><span class="label">Figure 1.</span> One value, three rounding rules. <strong>Nearest</strong> always makes the same error, so the error never averages away: it accumulates over steps of training. <strong>Stochastic rounding</strong> fixes that by rounding up at random with the right probability, but it pays for it — it has to land on a grid point, which here is 0.7 of a step away 30% of the time. <strong>SSR</strong> keeps the randomness and gives the noise back, so the error is unbiased <em>and</em> small.</figcaption>
+      </figure>
+
+      <p>The trick is that stochastic rounding is really nearest rounding after adding a random shift $u$ to the value. That shift is a number we chose, so we can take it off again at the end. The rest of this note is about what happens when that idea has to live inside a matrix multiply, where a block of values shares one $u$ and the shift has to come off without giving up the low-bit product.</p>
+
       <section class="summary" aria-label="Summary">
         <ul>
-          <li><strong><a href="#method">Subtract the noise after rounding.</a></strong> SSR removes the dither it added. It stays unbiased like stochastic rounding, with half of its average error.</li>
-          <li><strong><a href="#gemm">A structured correction for GEMM.</a></strong> Sharing dither within blocks turns the subtraction into low-rank updates, and <a href="#analysis">subtraction removes the block-wide error</a> that sharing would otherwise leave behind.</li>
-          <li><strong><a href="#results">Close to high precision in training.</a></strong> With INT4 backward GEMMs in a 107M model, SSR finishes within 0.6% of the baseline perplexity.</li>
+          <li><strong><a href="#method">Subtract the noise after rounding.</a></strong> The integer code is unchanged; only the read-back differs. SSR stays unbiased like stochastic rounding, with half of its average error.</li>
+          <li><strong><a href="#gemm">The subtraction becomes a low-rank correction.</a></strong> When a block shares one dither, taking it back costs row sums, column sums, and two outer products — about 1/16 of the main product's multiply-adds.</li>
+          <li><strong><a href="#analysis">Sharing is what makes stochastic rounding expensive, not SSR.</a></strong> A shared shift leaves a common offset in every SR error, so they add up; SSR removes exactly that offset.</li>
+          <li><strong><a href="#results">INT4 backward training lands within 0.6% of the baseline.</a></strong> In a 107M-parameter model over 30k steps, against +2.4% for stochastic rounding and +16.6% for nearest.</li>
         </ul>
         <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
           <div><strong>+16.6%</strong><span>Nearest rounding</span></div>
@@ -56,35 +56,33 @@
           <div class="hero-win"><strong>+0.6%</strong><span>SSR</span></div>
           <p>Validation perplexity gap to the high-precision baseline; INT4 backward GEMMs, 30k steps (<a href="#results">Section 4</a>).</p>
         </div>
-        <p class="reading-path"><strong>How to read this.</strong> For the idea and the result, read Figure 1, Figure 3, and Section 4. Section 3 is the analysis of why sharing a dither is safe for SSR but not for SR; its proofs and finer statistics are folded away. Scripts for every figure and number are in the <a href="https://github.com/ZhanHeshen/SSR">repository</a>.</p>
+        <p class="reading-path"><strong>How to read this.</strong> For the idea and the result, read Figure 1, Figure 4, and Section 4. Section 3 is the analysis of why sharing a dither is safe for SSR but not for SR; its proofs and finer statistics are folded away. Scripts for every figure and number are in the <a href="https://github.com/ZhanHeshen/SSR">repository</a>.</p>
       </section>
 
-      <figure class="rounding-demo" aria-labelledby="demo-title">
-        <div class="rounding-steps">
-          <div><span class="step-label">Input</span><strong class="input-value"><label for="rounding-x">x =</label> <input id="rounding-x" type="number" step="any" value="0.35" inputmode="decimal" aria-label="Input value x"></strong><small>Grid spacing Δ = 1</small></div>
-          <span class="flow-arrow" aria-hidden="true">→</span>
-          <div><span class="step-label">Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
-          <span class="flow-arrow" aria-hidden="true">→</span>
-          <div><span class="step-label">Round</span><strong>q = <span id="code-value">1</span></strong></div>
-        </div>
-        <div class="reconstructions">
-          <div><span class="step-label">SR keeps the code</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><div class="rounding-error">Error <output id="sr-error">+0.65</output></div></div>
-          <div class="ssr-reconstruction"><span class="step-label">SSR subtracts the dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><div class="rounding-error">Error <output id="ssr-error">+0.35</output></div></div>
-        </div>
-        <div class="dither-control"><label for="dither">Dither u</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
-        <figcaption id="demo-caption"><span class="label" id="demo-title">Figure 1.</span> Same rounding, different reconstruction. Change x or move the slider to compare one draw of SR and SSR.</figcaption>
-      </figure>
 
-      <p>Low-bit training is often framed as a choice of format: INT4, FP4, INT8. But a format does not tell us how to round, and that choice determines the error the training run has to absorb.</p>
-      <p>Our earlier work, BReD,<a class="cite" href="#ref-bred">[2]</a> used replayable, block-shared dither to keep low-bit optimizer states stable. SSR takes the same idea to matrix multiplication. We start from a scalar rounding rule, derive a correction that fits inside a GEMM, analyze what sharing the dither does to the error, and test the result on low-bit backpropagation.</p>
-      <p class="question">Can we keep the useful randomness of stochastic rounding while removing the perturbation we deliberately added?</p>
+      <p>Our earlier work, BReD,<a class="cite" href="#ref-bred">[2]</a> used replayable, block-shared dither to keep low-bit optimizer states stable; SSR takes the same idea to matrix multiplication.</p>
 
       <section id="method">
         <h2>1. Subtractive stochastic rounding</h2>
         <p><strong>SR and SSR produce the same integer code and differ only in how it is read back.</strong> Consider a uniform grid with step $\Delta$, and write $x/\Delta = k + r$ with integer $k$ and $r \in [0,1)$. Nearest rounding is deterministic. Stochastic rounding (SR) rounds up with probability $r$, which preserves the mean. Equivalently, SR is nearest rounding after adding a dither $u \sim \mathcal U(-\tfrac12, \tfrac12)$. The integer code is the same for both methods; they differ only in how the value is reconstructed:</p>
         $$\begin{gathered} q = \operatorname{round}\!\Big(\frac{x}{\Delta} + u\Big), \\ \tilde x_{\mathrm{SR}} = \Delta q, \qquad \tilde x_{\mathrm{SSR}} = \Delta\,(q - u). \end{gathered} \tag{1}$$
         <p>We call the second reconstruction <strong>subtractive stochastic rounding</strong> (SSR). The scalar mechanism is classical subtractive dithering,<a class="cite" href="#ref-dither">[1]</a> which has also been used with a shared seed to compress federated-learning updates.<a class="cite" href="#ref-uveqfed">[5]</a> Our contribution is making it work inside low-bit GEMMs and training.</p>
-        <p>In code, the two reconstructions differ by one term. This is the quantizer used in all experiments below, with a block scale and a finite dither grid:</p>
+        <figure class="rounding-demo" aria-labelledby="demo-title">
+          <div class="rounding-steps">
+            <div><span class="step-label">Input</span><strong class="input-value"><label for="rounding-x">x =</label> <input id="rounding-x" type="number" step="any" value="0.35" inputmode="decimal" aria-label="Input value x"></strong><small>Grid spacing Δ = 1</small></div>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <div><span class="step-label">Add dither</span><strong> x + u = <span id="shifted-value">0.65</span></strong><small>u = <span id="dither-value">+0.30</span></small></div>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <div><span class="step-label">Round</span><strong>q = <span id="code-value">1</span></strong></div>
+          </div>
+          <div class="reconstructions">
+            <div><span class="step-label">SR keeps the code</span><div class="decode-equation">q = <output id="sr-value">1.00</output></div><div class="rounding-error">Error <output id="sr-error">+0.65</output></div></div>
+            <div class="ssr-reconstruction"><span class="step-label">SSR subtracts the dither</span><div class="decode-equation">q − u = <output id="ssr-value">0.70</output></div><div class="rounding-error">Error <output id="ssr-error">+0.35</output></div></div>
+          </div>
+          <div class="dither-control"><label for="dither">Dither u</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
+          <figcaption id="demo-caption"><span class="label" id="demo-title">Figure 2.</span> One draw, step by step. The integer code $q$ is the same for both rules; SR stops there, SSR subtracts the dither back out. Change $x$ or move the slider: neither reconstruction is closer on every single draw.</figcaption>
+        </figure>
+                <p>In code, the two reconstructions differ by one term. This is the quantizer used in all experiments below, with a block scale and a finite dither grid:</p>
         <pre><code><span class="c"># x: one block of 32 values. The integer code q is identical for SR and SSR.</span>
 scale = x.abs().max() / 7                      <span class="c"># INT4 absmax scale, per block</span>
 u     = (rand(seed, counter) * 128).floor()    <span class="c"># replayable dither, 128 levels</span>
@@ -111,7 +109,7 @@ x_ssr = scale * (q - u)                        <span class="c"># subtractive: gi
         <p><strong>Expanding the product keeps the main GEMM low-bit.</strong> Subtracting the dither element by element would turn the operands back into high-precision values and give up that GEMM. Instead, we expand the product. Let $A_q$ and $B_q$ be the quantized operands with scales applied, before dither subtraction, and let $D_A$ and $D_B$ be their dither in the same units, so that $\tilde A = A_q - D_A$ and $\tilde B = B_q - D_B$. Then</p>
         $$\tilde A\tilde B = A_qB_q - D_AB_q - A_qD_B + D_AD_B. \tag{2}$$
         <p>The first term is an ordinary low-bit GEMM; the other three compensate for the dither. The identity is exact: it removes precisely the dither we added. With independent dither for the two operands, $\tilde A\tilde B$ is an unbiased estimate of $AB$. As written, however, the correction terms are dense and cost as much as the main product.</p>
-        <p><strong>Sharing makes the correction cheap.</strong> Split the reduction dimension $K$ into blocks of length $L$ ($L = 32$ in our experiments). If, within a block, each row of $A$ shares one dither value and each column of $B$ shares one, then $D_A = a\one^\top$ and $D_B = \one b^\top$, and the correction reduces to row sums, column sums, and outer products (Figure 2):</p>
+        <p><strong>Sharing makes the correction cheap.</strong> Split the reduction dimension $K$ into blocks of length $L$ ($L = 32$ in our experiments). If, within a block, each row of $A$ shares one dither value and each column of $B$ shares one, then $D_A = a\one^\top$ and $D_B = \one b^\top$, and the correction reduces to row sums, column sums, and outer products (Figure 3):</p>
         $$\tilde A\tilde B = A_qB_q - a\,(\one^\top B_q) - (A_q\one)\,b^\top + L\,ab^\top. \tag{3}$$
         <figure class="rank-figure">
           <svg viewBox="0 0 640 170" role="img" aria-labelledby="rank-title rank-desc">
@@ -144,7 +142,7 @@ x_ssr = scale * (q - u)                        <span class="c"># subtractive: gi
               <text x="558" y="162">scalar outer product</text>
             </g>
           </svg>
-          <figcaption><span class="label">Figure 2.</span> Per block, the shared-dither correction in (3) is a low-bit GEMM plus outer products built from dither values and row or column sums.</figcaption>
+          <figcaption><span class="label">Figure 3.</span> Per block, the shared-dither correction in (3) is a low-bit GEMM plus outer products built from dither values and row or column sums.</figcaption>
         </figure>
         <p>Within each block, the three correction terms combine into a rank-2 update, $-a(\one^\top B_q - L\,b^\top) - (A_q\one)\,b^\top$. Summed over the $K/L$ blocks, the correction is a matrix product with inner dimension $2K/L$; for $L = 32$, that is $1/16$ of the main product's multiply-adds. Smaller blocks track scales more closely but cost more correction work, which is the central tradeoff of the system design.</p>
         <p>The correction needs only reductions of the codes and the replayed dither:</p>
@@ -159,10 +157,10 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <p><strong>The error of a dot product depends on more than the error of each entry.</strong> Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
         <p>The first sum is what Table 1 measures. The second asks whether the errors of different entries tend to share a sign, and it is not a small correction: a block of $L$ entries has $L(L-1)$ pairs, so correlation can inflate the error by a factor of up to $L$, or cancel it.</p>
-        <p>Figure 3 shows where this bites. Sharing one dither shifts every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
+        <p>Figure 4 shows where this bites. Sharing one dither shifts every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
               <figure>
         <div class="scroll-figure"><img src="assets/sharing.svg" width="640" height="330" alt="Top: for one shared dither draw, the SR errors are shifted by the dither and sum to +4.33, while the SSR errors are centred and sum to -0.79. Bottom: typical error of the sum is 4.62 for shared SR, 1.63 for elementwise SR, and 1.15 for SSR with or without sharing."></div>
-        <figcaption><span class="label">Figure 3.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centred and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>
+        <figcaption><span class="label">Figure 4.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centred and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>
       </figure>
         <p>Theorem 1 makes this exact. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$ for the position of entry $i$ between two grid points.</p>
 
@@ -174,10 +172,10 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
           $$\kappa(d) = \frac{1}{12} - \frac{\{d\}\,(1 - \{d\})}{2}.$$
         </div>
         <p>Equation (4) was derived for shared SR in S3R-EC;<a class="cite" href="#ref-s3rec">[4]</a> equation (5) follows from the same calculation. The two differ in sign. The SR covariance $\min(r_i, r_j) - r_ir_j$ is never negative: a large $u$ pushes every entry in the block toward rounding up, a small $u$ toward rounding down, so the errors move together and, with same-sign weights, add up. Formally, $e_i^{\mathrm{SR}} = e_i^{\mathrm{SSR}} + \Delta u$, and the term $\Delta u$ is common to the whole block.</p>
-        <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period (Figure 4). For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
+        <p>SSR subtracts exactly this common term. The covariance that remains, $\kappa(r_i - r_j)$, is positive for entries at similar positions within a grid cell, negative for entries about half a cell apart, and zero on average over a period (Figure 5). For SSR, the cross term therefore cancels when positions are spread and accumulates only when they align. Substituting (4) and (5) into the expansion above gives two regimes.</p>
         <figure>
           <div class="scroll-figure"><img src="assets/covariance.svg" width="640" height="232" alt="Left: the SSR covariance kappa is positive for entries at similar positions, negative about half a cell apart, and averages to zero. Right: the shared-SR covariance is non-negative everywhere and reaches a quarter of a step squared."></div>
-          <figcaption><span class="label">Figure 4.</span> The two covariance functions of Theorem 1, on a common scale. SSR's covariance changes sign and averages to zero over a period; shared SR's is never negative, so its cross terms can only add. <a href="analysis/make_covariance_figure.py">Figure script</a></figcaption>
+          <figcaption><span class="label">Figure 5.</span> The two covariance functions of Theorem 1, on a common scale. SSR's covariance changes sign and averages to zero over a period; shared SR's is never negative, so its cross terms can only add. <a href="analysis/make_covariance_figure.py">Figure script</a></figcaption>
         </figure>
 
         <div class="theorem">
@@ -237,7 +235,7 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <figure class="chart-figure">
           <div class="chart-top"><div class="chart-tabs" role="group" aria-label="Chart metric"><button type="button" data-metric="loss" aria-pressed="true">Loss</button><button type="button" data-metric="ppl" aria-pressed="false">PPL</button></div></div>
           <img id="training-chart" src="assets/loss.svg" width="1100" height="380" alt="Validation loss: nearest rounding plateaus late in training, while SR and block-shared SSR continue improving. SSR is generally closer to the high-precision baseline.">
-          <figcaption><span class="label">Figure 5.</span> Validation loss during training on a fixed validation subset; raw evaluations every 100 steps, without smoothing. <a id="chart-fullsize" href="assets/loss.svg" target="_blank" rel="noopener">Full-size figure</a> · <a href="assets/training-metrics.csv" download>Curve data</a></figcaption>
+          <figcaption><span class="label">Figure 6.</span> Validation loss during training on a fixed validation subset; raw evaluations every 100 steps, without smoothing. <a id="chart-fullsize" href="assets/loss.svg" target="_blank" rel="noopener">Full-size figure</a> · <a href="assets/training-metrics.csv" download>Curve data</a></figcaption>
         </figure>
         <div class="table-wrap"><table>
           <caption><span class="label">Table 3.</span> Final full validation on 247,296 GPT-2 BPE tokens, seed 0.</caption>
