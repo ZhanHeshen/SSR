@@ -1,67 +1,88 @@
-"""Generate assets/opening.svg: where the error of each rounding rule lands.
+"""Generate assets/opening.svg: one value, three ways to round it.
 
-One value x sits a fraction r = 0.3 of a step above a grid point. The figure
-shows the reconstruction error of the three rules as a distribution over the
-dither, in units of the step Delta.
+A worked draw on the number line: x = 0.35 lies between grid points 0 and 1,
+and the dither drawn this time is u = +0.40. The numbers are chosen so that no
+two quantities in the figure share a value.
 """
-R = 0.3
-W, H = 660, 276
-INK, MUTED, FAINT, LINE = '#252525', '#686e6b', '#8e9893', '#dfe5e2'
-GREY, WARM, TEAL = '#8a9490', '#b4603a', '#236b60'
-X0, PW, TOP, ROW = 190, 396, 76, 64          # plot geometry
-o = []
+X, U = 0.35, 0.40
+SHIFT = round(X + U, 2)            # 0.75
+CODE = 1
+BACK = round(CODE - U, 2)          # 0.60
 
-def text(x, y, s, size=11, fill=MUTED, anchor='start', weight=None, style=None):
+W, H = 646, 452
+INK, MUTED, FAINT, LINE = '#252525', '#686e6b', '#8e9893', '#dfe5e2'
+GREY, WARM, TEAL, BLUE = '#8a9490', '#b4603a', '#236b60', '#3f6ea8'
+L, R = 190, 492
+TOP, ROW = 96, 112
+o = []
+sx = lambda v: L + v * (R - L)
+
+def text(x, y, s, size=11, fill=MUTED, anchor='start', weight=None):
     a = f' font-weight="{weight}"' if weight else ''
-    a += f' font-style="{style}"' if style else ''
     o.append(f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}"{a}>{s}</text>')
 
-sx = lambda v: X0 + (v + 1) / 2 * PW          # error axis runs from -1 to +1
+for c in (GREY, WARM, TEAL):
+    o.append(f'<marker id="h{c[1:]}" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5" '
+             f'markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="{c}"/></marker>')
 
-# Shared axis ticks at the top.
-for v in [-1, -0.5, 0, 0.5, 1]:
-    lab = {0: '0', 1: '+Δ', -1: '−Δ', 0.5: '+Δ/2', -0.5: '−Δ/2'}[v]
-    text(sx(v), TOP - 22, lab, 10, FAINT, 'middle')
-text(X0 + PW / 2, TOP - 44, 'where the reconstruction error lands', 11.5, INK, 'middle', 600)
+def arc(x1, x2, y, colour, label, depth=56):
+    """Rounding: a solid arc above the line."""
+    o.append(f'<path d="M {sx(x1):.1f} {y - 7} Q {(sx(x1) + sx(x2)) / 2:.1f} {y - depth:.1f} '
+             f'{sx(x2):.1f} {y - 9}" fill="none" stroke="{colour}" stroke-width="1.6" marker-end="url(#h{colour[1:]})"/>')
+    text((sx(x1) + sx(x2)) / 2, y - depth + 8, label, 10.5, colour, 'middle', 600)
+
+def shift(x1, x2, y, colour, label, depth=48):
+    """Dither: a dashed arc below the line."""
+    o.append(f'<path d="M {sx(x1):.1f} {y + 8} Q {(sx(x1) + sx(x2)) / 2:.1f} {y + depth:.1f} '
+             f'{sx(x2):.1f} {y + 10}" fill="none" stroke="{colour}" stroke-width="1.5" '
+             f'stroke-dasharray="4 3" marker-end="url(#h{colour[1:]})"/>')
+    text((sx(x1) + sx(x2)) / 2, y + depth + 10, label, 10.5, colour, 'middle')
+
+text(L - 16, 40, 'The draw', 12, INK, 'end', 600)
+text(L - 8, 40, f'x = {X} sits between the grid points 0 and 1. This time the dither comes out as u = +{U}.', 11.5, MUTED)
 
 rows = [
-    ('Nearest', GREY, 'always the same error', '0.30 Δ',
-     [(-R, 1.0)], None),
-    ('Stochastic (SR)', WARM, 'can be most of a step off', '0.46 Δ',
-     [(-R, 1 - R), (1 - R, R)], None),
-    ('Subtractive (SSR)', TEAL, 'never more than half a step', '0.29 Δ',
-     [], (-0.5, 0.5)),
+    ('Nearest', GREY, 'closest grid point', False, 0.0, 'same answer every time'),
+    ('Stochastic (SR)', WARM, 'shift, then snap', True, float(CODE), 'unbiased, but far off'),
+    ('Subtractive (SSR)', TEAL, 'shift, snap, shift back', 'both', BACK, 'unbiased, and close'),
 ]
-for i, (name, colour, note, rms, spikes, band) in enumerate(rows):
+for i, (name, colour, note, mode, read, tag) in enumerate(rows):
     y = TOP + i * ROW
-    o.append(f'<line x1="{X0}" y1="{y}" x2="{X0 + PW}" y2="{y}" stroke="{LINE}"/>')
-    o.append(f'<line x1="{sx(0):.1f}" y1="{y - 36}" x2="{sx(0):.1f}" y2="{y + 5}" '
-             f'stroke="{FAINT}" stroke-dasharray="2 3"/>')
-    text(X0 - 16, y - 13, name, 12.5, INK, 'end', 600)
-    text(X0 - 16, y + 3, note, 10.5, MUTED, 'end')
-    if band:
-        x1, x2 = sx(band[0]), sx(band[1])
-        o.append(f'<rect x="{x1:.1f}" y="{y - 20}" width="{x2 - x1:.1f}" height="20" '
-                 f'fill="{colour}" opacity=".3"/>')
-        o.append(f'<rect x="{x1:.1f}" y="{y - 20}" width="{x2 - x1:.1f}" height="20" '
-                 f'fill="none" stroke="{colour}" stroke-width="1.5"/>')
-        text((x1 + x2) / 2, y - 26, 'any value in this range, equally likely', 9.5, colour, 'middle')
-    for v, p in spikes:
-        h = 9 + 23 * p
-        o.append(f'<rect x="{sx(v) - 5:.1f}" y="{y - h:.1f}" width="10" height="{h:.1f}" fill="{colour}"/>')
-        text(sx(v) + 9, y - 3, f'{int(round(p * 100))}%', 9.5, colour, 'start', 600)
-    text(X0 + PW + 14, y - 6, rms, 12, colour, 'start', 600)
-text(X0 + PW + 14, TOP - 22, 'typical error', 10, FAINT)
+    o.append(f'<line x1="{L}" y1="{y}" x2="{R}" y2="{y}" stroke="{LINE}" stroke-width="1.5"/>')
+    for v in (0, 1):
+        o.append(f'<line x1="{sx(v):.1f}" y1="{y - 6}" x2="{sx(v):.1f}" y2="{y + 6}" stroke="{FAINT}"/>')
+        text(sx(v), y + 20, str(v), 10, FAINT, 'middle')
+    text(L - 16, y - 6, name, 12.5, INK, 'end', 600)
+    text(L - 16, y + 10, note, 10.5, MUTED, 'end')
 
-y = TOP + 2 * ROW + 34
-text(X0 - 16, y, 'x', 12, INK, 'end', 600, 'italic')
-text(X0 - 8, y, 'sits 0.3 of a step above a grid point; Δ is one step of the grid.', 11, MUTED)
+    o.append(f'<circle cx="{sx(X):.1f}" cy="{y}" r="4" fill="{BLUE}"/>')
+    text(sx(X), y - 14, f'x = {X}', 10.5, BLUE, 'middle', 600)
+    if mode:
+        shift(X, SHIFT, y, WARM, f'+ u = +{U}')
+        o.append(f'<rect x="{sx(SHIFT) - 4:.1f}" y="{y - 4}" width="8" height="8" fill="{WARM}"/>')
+        text(sx(SHIFT), y - 14, f'{SHIFT}', 10.5, WARM, 'middle')
+        arc(SHIFT, CODE, y, colour if mode != 'both' else WARM, 'snap')
+    else:
+        arc(X, 0, y, colour, 'snap', 34)
+    if mode == 'both':
+        o.append(f'<circle cx="{sx(CODE):.1f}" cy="{y}" r="4" fill="white" stroke="{WARM}" stroke-width="1.5"/>')
+        shift(CODE, BACK, y, TEAL, f'− u = −{U}', 68)
+        o.append(f'<circle cx="{sx(BACK):.1f}" cy="{y}" r="5.5" fill="{TEAL}"/>')
+    else:
+        o.append(f'<circle cx="{sx(read):.1f}" cy="{y}" r="5.5" fill="{colour}"/>')
+
+    text(R + 22, y - 5, f'reads back {read:.2f}', 12, colour, 'start', 600)
+    text(R + 22, y + 11, tag, 10.5, MUTED)
+
+y = TOP + 2 * ROW + 96
+text(L - 16, y, 'On this draw', 12, INK, 'end', 600)
+text(L - 8, y, 'nearest happens to land closest. Over many draws it loses anyway, because', 11, MUTED)
+text(L - 8, y + 16, 'its error never changes sign, while SR and SSR average theirs away.', 11, MUTED)
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
-       'font-family="Inter, -apple-system, sans-serif" role="img" '
-       'aria-label="Nearest rounding always makes the same error of 0.3 of a step. Stochastic rounding is right '
-       'on average but lands 0.7 of a step away 30% of the time, for a typical error of 0.46 steps. Subtractive '
-       'stochastic rounding is right on average and its error is spread evenly over half a step either way, for '
-       'a typical error of 0.29 steps.">\n' + '\n'.join(o) + '\n</svg>\n')
+       'font-family="Inter, -apple-system, sans-serif" role="img" aria-label="A value x = 0.35 lies between grid '
+       'points 0 and 1. Nearest rounding snaps it to 0. Stochastic rounding first adds the dither 0.40 to reach '
+       '0.75, snaps that to 1, and reads back 1. Subtractive stochastic rounding does the same, then subtracts '
+       'the same dither again and reads back 0.60.">\n' + '\n'.join(o) + '\n</svg>\n')
 open('assets/opening.svg', 'w').write(svg)
 print('wrote assets/opening.svg')

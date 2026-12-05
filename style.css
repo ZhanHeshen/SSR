@@ -199,3 +199,4 @@ pre .c { color: var(--faint); }
   .toc a:hover { color: var(--teal); }
   .toc-aside { margin-top: 14px !important; padding-top: 10px; border-top: 1px solid var(--line); text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; }
 }
+.fit-figure img { width: 100%; }

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-  <link rel="stylesheet" href="style.css?v=e18ff3fafb56">
+  <link rel="stylesheet" href="style.css?v=8bc91d41d299">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
   <script defer src="script.js?v=62538973f975"></script>
@@ -28,7 +28,7 @@
   <main id="top">
     <header class="hero">
       <h1>SSR: Rounding Noise You Can Take Back</h1>
-      <p class="subtitle">Stochastic rounding adds noise to stay unbiased. When that noise is replayable, you can subtract it again — and inside a matrix multiply, the subtraction is a cheap low-rank correction.</p>
+      <p class="subtitle">Stochastic rounding shifts a value at random before rounding it. That shift is a number we chose, so we can take it back.</p>
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
@@ -45,14 +45,14 @@
     </nav>
     <article id="article">
       <p class="opening">Training in INT4 means every gradient gets snapped onto a grid of 15 values. The format is the easy decision. How you snap to the grid is not, and it is worth far more than it sounds: in the run below, the same model trained with three different rounding rules ends up <strong>16.6%</strong>, <strong>2.4%</strong>, or <strong>0.6%</strong> away from the high-precision baseline.</p>
-      <p>The three rules differ in where they put the error.</p>
+      <p>All three rules below are given the same value and the same 4-bit grid. They differ only in what they do with it.</p>
 
       <figure>
-        <div class="scroll-figure"><img src="assets/opening.svg" width="660" height="276" alt="Nearest rounding always makes the same error of 0.3 of a step. Stochastic rounding is right on average but lands 0.7 of a step away 30 percent of the time, for a typical error of 0.46 steps. Subtractive stochastic rounding is right on average and its error is spread evenly over half a step either way, for a typical error of 0.29 steps."></div>
-        <figcaption><span class="label">Figure 1.</span> One value, three rounding rules. <strong>Nearest</strong> always makes the same error, so the error never averages away: it accumulates over steps of training. <strong>Stochastic rounding</strong> fixes that by rounding up at random with the right probability, but it pays for it — it has to land on a grid point, which here is 0.7 of a step away 30% of the time. <strong>SSR</strong> keeps the randomness and gives the noise back, so the error is unbiased <em>and</em> small.</figcaption>
+        <div class="fit-figure"><img src="assets/opening.svg" width="646" height="452" alt="A value x = 0.35 lies between grid points 0 and 1. Nearest rounding snaps it to 0. Stochastic rounding first adds the dither 0.40 to reach 0.75, snaps that to 1, and reads back 1. Subtractive stochastic rounding does the same, then subtracts the same dither again and reads back 0.60."></div>
+        <figcaption><span class="label">Figure 1.</span> Following one value through each rule. <strong>Nearest</strong> gives the same answer every time, so its error never averages away and accumulates over training steps. <strong>Stochastic rounding</strong> shifts the value first, which makes the result right on average — but it still has to land on a grid point, so a single answer can be far off. <strong>SSR</strong> keeps the same shift and the same grid point, then undoes the shift on the way out.</figcaption>
       </figure>
 
-      <p>The trick is that stochastic rounding is really nearest rounding after adding a random shift $u$ to the value. That shift is a number we chose, so we can take it off again at the end. The rest of this note is about what happens when that idea has to live inside a matrix multiply, where a block of values shares one $u$ and the shift has to come off without giving up the low-bit product.</p>
+      <p>The shift $u$ is the whole trick. It is what makes stochastic rounding unbiased, it is also what pushes the answer onto a far-away grid point, and it is a number we generated ourselves — so we can subtract it back out at the end. The rest of this note is about making that work inside a matrix multiply, where a block of values shares one $u$ and the subtraction has to happen without giving up the low-bit product.</p>
 
       <section class="summary" aria-label="Summary">
         <ul>
