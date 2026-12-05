@@ -40,7 +40,7 @@ def shift(x1, x2, y, colour, label, depth=48):
 
 text(L - 16, 36, 'The draw', 12, INK, 'end', 600)
 text(L - 8, 36, f'x = {X} sits between the grid points 0 and 1.', 11.5, MUTED)
-text(L - 8, 54, f'The dither u — the random offset added before rounding — is +{U} this time.', 11.5, MUTED)
+text(L - 8, 54, f'The dither u — the random value added before rounding — is +{U} this time.', 11.5, MUTED)
 
 rows = [
     ('Nearest', GREY, 'no dither', False, 0.0, 'same answer every time'),

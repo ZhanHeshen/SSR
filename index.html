@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Stochastic rounding adds noise to stay unbiased. SSR subtracts that noise back out, and inside a matrix multiply the subtraction is a cheap low-rank correction. INT4 backward training within 0.6% of the high-precision baseline.">
+  <meta name="description" content="Stochastic rounding adds a dither before rounding to stay unbiased. SSR subtracts the dither back out, and inside a matrix multiply that subtraction is a cheap low-rank correction. INT4 backward training within 0.6% of the high-precision baseline.">
   <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="SSR: Rounding Noise You Can Take Back">
-  <meta property="og:description" content="Stochastic rounding adds noise to stay unbiased. When that noise is replayable, you can subtract it again — and inside a matrix multiply, the subtraction is a cheap low-rank correction.">
+  <meta property="og:description" content="Stochastic rounding adds a dither before rounding to stay unbiased. When the dither is replayable, you can subtract it again — and inside a matrix multiply, that subtraction is a cheap low-rank correction.">
   <meta property="og:url" content="https://zhanheshen.github.io/SSR/">
   <meta property="og:type" content="article">
   <title>SSR: Rounding Noise You Can Take Back</title>
@@ -28,7 +28,7 @@
   <main id="top">
     <header class="hero">
       <h1>SSR: Rounding Noise You Can Take Back</h1>
-      <p class="subtitle">Stochastic rounding adds a random offset before rounding. That offset is a number we chose, so we can subtract it back out.</p>
+      <p class="subtitle">Stochastic rounding adds a random value — a dither — before rounding. The dither is a number we generated, so we can subtract it back out.</p>
       <div class="byline"><a href="https://github.com/ZhanHeshen">ZhanHeshen</a><span>December 2026 · Research note</span><span>14 min read</span></div>
     </header>
 
@@ -52,13 +52,13 @@
         <figcaption><span class="label">Figure 1.</span> Following one value through each rule. <strong>Nearest</strong> gives the same answer every time, so its error never averages away and accumulates over training steps. <strong>Stochastic rounding</strong> adds the dither first, which makes the result right on average — but it still has to land on a grid point, so a single answer can be far off. <strong>SSR</strong> produces the same grid point from the same dither, then subtracts the dither on the way out.</figcaption>
       </figure>
 
-      <p>The dither $u$ is the whole trick. It is what makes stochastic rounding unbiased, it is also what pushes the answer onto a far-away grid point, and it is a number we generated ourselves — so we can subtract it back out at the end. The rest of this note is about making that work inside a matrix multiply, where a block of values shares one $u$ and the subtraction has to happen without giving up the low-bit product.</p>
+      <p>Everything here turns on the dither $u$. It is what makes stochastic rounding unbiased, it is also what pushes the answer onto a far-away grid point, and it is a number we generated ourselves — so we can subtract it back out at the end. The rest of this note is about making that work inside a matrix multiply, where a block of values shares one $u$ and the subtraction has to happen without giving up the low-bit product.</p>
 
       <section class="summary" aria-label="Summary">
         <ul>
-          <li><strong><a href="#method">Subtract the noise after rounding.</a></strong> The integer code is unchanged; only the read-back differs. SSR stays unbiased like stochastic rounding, with half of its average error.</li>
+          <li><strong><a href="#method">Subtract the dither after rounding.</a></strong> The integer code is unchanged; only the reconstruction differs. SSR stays unbiased like stochastic rounding, with half of its average error.</li>
           <li><strong><a href="#gemm">The subtraction becomes a low-rank correction.</a></strong> When a block shares one dither, taking it back costs row sums, column sums, and two outer products — about 1/16 of the main product's multiply-adds.</li>
-          <li><strong><a href="#analysis">Sharing is what makes stochastic rounding expensive, not SSR.</a></strong> A shared dither leaves a common offset in every SR error, so they add up; SSR removes exactly that offset.</li>
+          <li><strong><a href="#analysis">Sharing is what makes stochastic rounding expensive, not SSR.</a></strong> A shared dither leaves the same term in every SR error, so they add up; SSR removes exactly that term.</li>
           <li><strong><a href="#results">INT4 backward training lands within 0.6% of the baseline.</a></strong> In a 107M-parameter model over 30k steps, against +2.4% for stochastic rounding and +16.6% for nearest.</li>
         </ul>
         <div class="hero-results" aria-label="Final perplexity gap to the high-precision baseline">
@@ -75,7 +75,7 @@
 
       <section id="method">
         <h2>1. Subtractive stochastic rounding</h2>
-        <p><strong>SR and SSR produce the same integer code and differ only in how it is read back.</strong> Consider a uniform grid with step $\Delta$, and write $x/\Delta = k + r$ with integer $k$ and $r \in [0,1)$. Nearest rounding is deterministic. Stochastic rounding (SR) rounds up with probability $r$, which preserves the mean. Equivalently, SR is nearest rounding after adding a dither $u \sim \mathcal U(-\tfrac12, \tfrac12)$. The integer code is the same for both methods; they differ only in how the value is reconstructed:</p>
+        <p><strong>SR and SSR produce the same integer code and differ only in how that code is reconstructed.</strong> Consider a uniform grid with step $\Delta$, and write $x/\Delta = k + r$ with integer $k$ and $r \in [0,1)$. Nearest rounding is deterministic. Stochastic rounding (SR) rounds up with probability $r$, which preserves the mean. Equivalently, SR is nearest rounding after adding a dither $u \sim \mathcal U(-\tfrac12, \tfrac12)$. The integer code is the same for both methods; they differ only in how the value is reconstructed:</p>
         $$\begin{gathered} q = \operatorname{round}\!\Big(\frac{x}{\Delta} + u\Big), \\ \tilde x_{\mathrm{SR}} = \Delta q, \qquad \tilde x_{\mathrm{SSR}} = \Delta\,(q - u). \end{gathered} \tag{1}$$
         <p>We call the second reconstruction <strong>subtractive stochastic rounding</strong> (SSR). The scalar mechanism is classical subtractive dithering,<a class="cite" href="#ref-dither">[1]</a> which has also been used with a shared seed to compress federated-learning updates.<a class="cite" href="#ref-uveqfed">[5]</a> Our contribution is making it work inside low-bit GEMMs and training.</p>
         <figure class="rounding-demo" aria-labelledby="demo-title">
@@ -93,7 +93,7 @@
           <div class="dither-control"><label for="dither">Dither u</label><span aria-hidden="true">−½</span><input id="dither" type="range" min="-0.5" max="0.5" step="0.01" value="0.30" aria-describedby="demo-caption"><span aria-hidden="true">+½</span></div>
           <figcaption id="demo-caption"><span class="label" id="demo-title">Figure 2.</span> One draw, step by step. The integer code $q$ is the same for both rules; SR stops there, SSR subtracts the dither back out. Change $x$ or move the slider: neither reconstruction is closer on every single draw.</figcaption>
         </figure>
-                <p>In code, the two reconstructions differ by one term. This is the quantizer used in all experiments below, with a block scale and a finite dither grid:</p>
+                <p>In code, the two reconstructions differ by one term. This is the quantizer used in all experiments below, with a per-block scale and a finite set of dither levels:</p>
         <pre><code><span class="c"># x: one block of 32 values. The integer code q is identical for SR and SSR.</span>
 scale = x.abs().max() / 7                      <span class="c"># INT4 absmax scale, per block</span>
 u     = (rand(seed, counter) * 128).floor()    <span class="c"># replayable dither, 128 levels</span>
@@ -101,8 +101,8 @@ u     = (u + 0.5) / 128 - 0.5                  <span class="c"># shifted to (-1/
 q     = (x / scale + u).round().clamp(-7, 7)   <span class="c"># the stored 4-bit code</span>
 
 x_sr  = scale * q                              <span class="c"># stochastic rounding</span>
-x_ssr = scale * (q - u)                        <span class="c"># subtractive: give the dither back</span></code></pre>
-        <p>Because <code>u</code> comes from a seed and a counter, it costs nothing to store and can be regenerated wherever the value is read back. With uniform dither, the SSR error is uniform on an interval of width $\Delta$ and independent of the input, with mean zero and variance $\Delta^2/12$. Table 1 compares it with the alternatives.</p>
+x_ssr = scale * (q - u)                        <span class="c"># subtractive: take the dither back out</span></code></pre>
+        <p>Because <code>u</code> comes from a seed and a counter, it costs nothing to store and can be regenerated wherever the value is dequantized. With uniform dither, the SSR error is uniform on an interval of width $\Delta$ and independent of the input, with mean zero and variance $\Delta^2/12$. Table 1 compares it with the alternatives.</p>
         <div class="table-wrap"><table>
           <caption><span class="label">Table 1.</span> Scalar rounding error on a uniform grid. The last column averages over uniformly distributed $r$.</caption>
           <thead><tr><th>Rounding</th><th>Mean error</th><th>MSE given $x$</th><th>MSE averaged over $r$</th></tr></thead>
@@ -168,10 +168,10 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <p><strong>The error of a dot product depends on more than the error of each entry.</strong> Each output of a GEMM is a dot product. Take one block of quantized entries $x_i$ and fixed weights $b_i$. If entry $i$ is reconstructed with error $e_i$, the output error is $E = \sum_i b_ie_i$. Both SR and SSR are unbiased, so $E$ has mean zero and its mean squared error equals its variance. Expanding the square,</p>
         $$\E[E^2] = \underbrace{\sum_i b_i^2\Var(e_i)}_{\text{single entries}} + \underbrace{\sum_{i\ne j} b_ib_j\Cov(e_i, e_j)}_{\text{pairs of entries}}.$$
         <p>The first sum is what Table 1 measures. The second asks whether the errors of different entries tend to share a sign, and it is not a small correction: a block of $L$ entries has $L(L-1)$ pairs, so correlation can inflate the error by a factor of up to $L$, or cancel it.</p>
-        <p>Figure 4 shows where this bites. Sharing one dither moves every entry in the block by the same amount, so SR errors acquire a common offset and add up. SSR subtracts that offset, so its errors stay centred and mostly cancel, and sharing costs it nothing.</p>
+        <p>Figure 4 shows what that costs. Sharing one dither moves every entry in the block by the same amount, so every SR error picks up the same term and they add up. SSR subtracts that term, so its errors stay centered and mostly cancel, and sharing costs it nothing.</p>
               <figure>
-        <div class="scroll-figure"><img src="assets/sharing.svg" width="640" height="330" alt="Top: for one shared dither draw, the SR errors are shifted by the dither and sum to +4.33, while the SSR errors are centred and sum to -0.79. Bottom: typical error of the sum is 4.62 for shared SR, 1.63 for elementwise SR, and 1.15 for SSR with or without sharing."></div>
-        <figcaption><span class="label">Figure 4.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centred and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>
+        <div class="scroll-figure"><img src="assets/sharing.svg" width="640" height="330" alt="Top: for one shared dither draw, the SR errors are shifted by the dither and sum to +4.33, while the SSR errors are centered and sum to -0.79. Bottom: typical error of the sum is 4.62 for shared SR, 1.63 for elementwise SR, and 1.15 for SSR with or without sharing."></div>
+        <figcaption><span class="label">Figure 4.</span> One block of 16 entries, all weights $+1$. <em>Top:</em> a single draw of a shared dither. SR keeps the dither, so every error is shifted by roughly the same amount and the errors add up; SSR subtracts it, and the errors stay centered and largely cancel. <em>Bottom:</em> the resulting typical error of the sum, averaged over random positions. Sharing costs SR a factor of about three; for SSR it costs nothing. <a href="analysis/make_sharing_figure.py">Figure script</a></figcaption>
       </figure>
         <p>Theorem 1 makes this exact. Fix a block with scale $\Delta$, assume no saturation, and write $r_i = \operatorname{frac}(x_i/\Delta)$ for the position of entry $i$ between two grid points.</p>
 
@@ -215,7 +215,7 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
           <p><span class="label">Proposition 2.</span> <em>With one quantized operand and spread positions, the expected covariance of an output row, per block of $B$ with column sums $s = B^\top\one$, is the following, where the SSR case holds with or without sharing:</em></p>
           $$\E\Cov = \frac{\Delta^2}{12}\times\begin{cases} B^\top B & \text{SSR,}\\ 2\,B^\top B & \text{SR, elementwise,}\\ B^\top B + ss^\top & \text{SR, shared.}\end{cases} \tag{8}$$
         </div>
-        <p>Shared SR moves half of its noise into the rank-1 direction $s$, and every output row shares that direction. In the error matrix this is the term $us^\top$, which is exactly the $a(\one^\top B_q)$ term in (3): the structured correction removes precisely the component of shared-SR error that concentrates in one direction. Concentration matters beyond total variance, because the expected loss increase from gradient noise $\Sigma$ scales with $\operatorname{tr}(H\Sigma)$; noise aligned with high-curvature directions costs more.</p>
+        <p>Shared SR moves half of its variance into the rank-1 direction $s$, and every output row shares that direction. In the error matrix this is the term $us^\top$, which is exactly the $a(\one^\top B_q)$ term in (3): the structured correction removes precisely the component of shared-SR error that concentrates in one direction. Concentration matters beyond total variance, because the expected loss increase from gradient noise $\Sigma$ scales with $\operatorname{tr}(H\Sigma)$; noise aligned with high-curvature directions costs more.</p>
 
         <details class="proof">
           <summary>Proofs</summary>
@@ -229,7 +229,7 @@ out  = main - outer(a, Bq.sum(0) - L * b) - outer(Aq.sum(1), b)</code></pre>
         <h3>The realistic quantizer agrees</h3>
         <p><strong>The idealized analysis survives finite dither, absmax scaling, and clamping.</strong> We simulate length-512 dot products with the quantizer used in training (INT4, absmax/7 scale per 32 entries, 128 dither levels), varying subtraction and sharing independently (Table 2).</p>
         <div class="table-wrap"><table>
-          <caption><span class="label">Table 2.</span> Dot-product MSE relative to elementwise SR. Range over 3 simulation seeds, 20,000 dot products each; synthetic data. "Spread" is the per-entry noise around a shared per-block value.</caption>
+          <caption><span class="label">Table 2.</span> Dot-product MSE relative to elementwise SR. Range over 3 simulation seeds, 20,000 dot products each; synthetic data. "Spread" is the per-entry variation around a shared per-block value.</caption>
           <thead><tr><th>Data</th><th>SR, shared</th><th>SSR, elementwise</th><th>SSR, shared</th></tr></thead>
           <tbody>
             <tr><td>Gaussian</td><td>1.05–1.13</td><td>0.50–0.53</td><td>0.51–0.53</td></tr>
